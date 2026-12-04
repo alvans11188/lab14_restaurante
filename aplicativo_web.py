@@ -72,6 +72,165 @@ def formatear_texto_codigo(valor):
     }
     return mapa.get(valor, valor.replace("_", " ").title())
 
+def mostrar_comprobante_ticket(conn, id_venta):
+    vta = pd.read_sql_query("""
+        SELECT v.id_venta, v.tipo_documento, v.serie, v.numero_documento, v.fecha_venta,
+               v.subtotal, v.descuento_total, v.igv_total, v.total, v.estado,
+               c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
+               c.tipo_documento AS cli_tdoc, c.numero_documento AS cli_ndoc,
+               COALESCE(c.direccion, 'Tacna') AS cli_dir,
+               m.numero_mesa AS mesa,
+               e.nombres || ' ' || e.apellidos AS mozo,
+               u.nombre_usuario AS cajero
+        FROM venta v
+        LEFT JOIN cliente c ON v.id_cliente = c.id_cliente
+        LEFT JOIN pedido p ON v.id_pedido = p.id_pedido
+        LEFT JOIN mesa m ON p.id_mesa = m.id_mesa
+        LEFT JOIN empleado e ON p.id_empleado = e.id_empleado
+        LEFT JOIN usuario u ON v.id_usuario = u.id_usuario
+        WHERE v.id_venta = ?
+    """, conn, params=(int(id_venta),))
+
+    if vta.empty:
+        return
+
+    row = vta.iloc[0]
+    items = pd.read_sql_query("""
+        SELECT pr.nombre, dv.cantidad, dv.precio_unitario, dv.subtotal
+        FROM detalle_venta dv
+        JOIN producto pr ON dv.id_producto = pr.id_producto
+        WHERE dv.id_venta = ?
+    """, conn, params=(int(id_venta),))
+
+    pagos = pd.read_sql_query("""
+        SELECT metodo_pago, moneda, monto, tipo_cambio
+        FROM pago
+        WHERE id_venta = ?
+    """, conn, params=(int(id_venta),))
+
+    filas_items_html = ""
+    total_articulos = 0
+    for _, it in items.iterrows():
+        cant_int = int(it["cantidad"])
+        total_articulos += cant_int
+        filas_items_html += (
+            f"<tr>"
+            f"<td style='text-align:left; padding:2px 0;'>{it['nombre']}</td>"
+            f"<td style='text-align:center; padding:2px 4px;'>({cant_int})</td>"
+            f"<td style='text-align:right; padding:2px 0;'>{float(it['subtotal']):.2f}</td>"
+            f"</tr>"
+        )
+
+    filas_pagos_html = ""
+    tc_usado = 3.75
+    if not pagos.empty:
+        for _, pg in pagos.iterrows():
+            mp = formatear_texto_codigo(pg["metodo_pago"]).upper()
+            simbolo = "S/." if pg["moneda"] == "PEN" else "US$"
+            if float(pg["tipo_cambio"]) > 1:
+                tc_usado = float(pg["tipo_cambio"])
+            filas_pagos_html += (
+                f"<div style='display:flex; justify-content:space-between;'>"
+                f"<span>{mp}</span><span>{simbolo} {float(pg['monto']):.2f}</span>"
+                f"</div>"
+            )
+    else:
+        filas_pagos_html = "<div style='text-align:center;'>PENDIENTE DE CANCELACION</div>"
+
+    es_precuenta = row["tipo_documento"] == "PRECUENTA"
+    titulo_doc = "PRE-CUENTA" if es_precuenta else f"{row['tipo_documento']} DE VENTA"
+
+    bloque_cliente = f"""
+        <div style='margin:6px 0; border-top:1px dashed #333; padding-top:6px;'>
+            <div><strong>NOMBRE/R.S.:</strong> {row['cliente']}</div>
+            <div><strong>{row['cli_tdoc'] or 'DOC'}:</strong> {row['cli_ndoc'] or '00000000'}</div>
+            <div><strong>DIRECCION:</strong> {row['cli_dir']}</div>
+        </div>
+    """
+
+    bloque_impuestos = ""
+    if not es_precuenta:
+        bloque_impuestos = f"""
+            <div style='display:flex; justify-content:space-between;'>
+                <span>****VALOR VTA. S/.</span><span>{float(row['subtotal']):.2f}</span>
+            </div>
+            <div style='display:flex; justify-content:space-between;'>
+                <span>DESCUENTO S/.</span><span>{float(row['descuento_total']):.2f}</span>
+            </div>
+            <div style='display:flex; justify-content:space-between;'>
+                <span>I.G.V. 18%:</span><span>{float(row['igv_total']):.2f}</span>
+            </div>
+        """
+
+    pie_legal = (
+        "<div style='margin-top:8px; font-weight:bold; text-align:center;'>SOLO CONTROL INTERNO<br>NO VALIDO COMO COMPROBANTE DE PAGO</div>"
+        if es_precuenta
+        else "<div style='margin-top:8px; text-align:center;'>Gracias por su Preferencia<br>Representación impresa del comprobante</div>"
+    )
+
+    html_ticket = f"""
+    <div style="
+        max-width: 380px;
+        margin: 12px auto;
+        background-color: #ffffff;
+        color: #111111;
+        font-family: 'Courier New', Courier, monospace;
+        font-size: 13px;
+        padding: 18px 20px;
+        border: 1px solid #cccccc;
+        box-shadow: 0 4px 12px rgba(0,0,0,0.25);
+        line-height: 1.35;
+    ">
+        <div style="text-align:center; font-weight:bold; font-size:15px;">RESTAURANTE CRIOLLO TACNA</div>
+        <div style="text-align:center;">INVERSIONES TACNA S.A.C.</div>
+        <div style="text-align:center;">AV. BOLOGNESI 450 - TACNA</div>
+        <div style="text-align:center;">TELEF: 052-412000</div>
+        <div style="text-align:center;">RUC: 20101040098</div>
+        <div style="text-align:center; font-size:11px;">Aut. SUNAT: 0023845017465</div>
+        <div style="text-align:center; font-size:11px; margin-bottom:6px;">Maq. Regist. No: FFGF001669</div>
+
+        <div style="border-top:1px dashed #333; padding-top:6px; display:flex; justify-content:space-between;">
+            <span><strong>{titulo_doc}</strong></span>
+            <span><strong>{row['serie']}-{row['numero_documento']}</strong></span>
+        </div>
+        <div>FECHA: {row['fecha_venta']}</div>
+
+        {bloque_cliente}
+
+        <table style="width:100%; border-collapse:collapse; border-top:1px dashed #333; border-bottom:1px dashed #333; margin:6px 0;">
+            <thead>
+                <tr style="border-bottom:1px dashed #333;">
+                    <th style="text-align:left; padding:3px 0;">DESCRIPCION</th>
+                    <th style="text-align:center; padding:3px 4px;">CANT</th>
+                    <th style="text-align:right; padding:3px 0;">TOTAL</th>
+                </tr>
+            </thead>
+            <tbody>
+                {filas_items_html}
+            </tbody>
+        </table>
+
+        {bloque_impuestos}
+        <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px; margin-top:4px; border-top:1px dashed #333; padding-top:4px;">
+            <span>****TOTAL S/.:</span><span>{float(row['total']):.2f}</span>
+        </div>
+
+        <div style="margin-top:6px; border-top:1px dashed #333; padding-top:6px;">
+            {filas_pagos_html}
+            <div style="display:flex; justify-content:space-between; margin-top:4px;">
+                <span>Artic: {total_articulos}</span>
+                <span>TC: {tc_usado:.3f}</span>
+            </div>
+            <div>Mozo: {row['mozo'] or 'N/A'}</div>
+            <div>USUARIO: {str(row['cajero']).upper()}</div>
+            <div>Mesa No: {row['mesa'] or 'N/A'}</div>
+        </div>
+
+        {pie_legal}
+    </div>
+    """
+    st.markdown(html_ticket, unsafe_allow_html=True)
+
 st.title("Sistema de Gestión de Restaurante")
 st.caption("Plataforma operativa para control de salón, facturación, recetas e inventarios")
 
@@ -123,65 +282,66 @@ if menu == "1. Ambientes, Mesas y Reservas":
                         st.rerun()
 
     with t2:
-            st.subheader("Registrar Nueva Reserva")
-            with st.form("form_nueva_reserva"):
-                clientes_r = pd.read_sql_query(
-                    "SELECT id_cliente, numero_documento || ' - ' || nombres || ' ' || COALESCE(apellidos,'') AS cli FROM cliente",
-                    conn
-                )
-                mesas_r = pd.read_sql_query(
-                    "SELECT m.id_mesa, a.nombre || ' - Mesa ' || m.numero_mesa || ' (Cap. ' || m.capacidad || ')' AS mesa_lbl FROM mesa m JOIN ambiente a ON m.id_ambiente = a.id_ambiente WHERE m.estado = 'LIBRE'",
-                    conn
-                )
-                c1, c2 = st.columns(2)
-                cli_r = c1.selectbox("Cliente", clientes_r["cli"])
-                mesa_r = c2.selectbox("Mesa Disponible", mesas_r["mesa_lbl"] if not mesas_r.empty else ["Sin mesas libres"])
-    
-                c3, c4, c5 = st.columns(3)
-                fecha_r = c3.date_input("Fecha de Reserva")
-                hora_r = c4.time_input("Hora de Reserva")
-                pers_r = c5.number_input("Cantidad de Personas", min_value=1, max_value=20, value=2)
-                obs_r = st.text_input("Observación (ejemplo: Cumpleaños, ventana)")
-    
-                if st.form_submit_button("Guardar Reserva"):
-                    if not mesas_r.empty:
-                        id_cli_r = int(clientes_r[clientes_r["cli"] == cli_r]["id_cliente"].values[0])
-                        id_mesa_r = int(mesas_r[mesas_r["mesa_lbl"] == mesa_r]["id_mesa"].values[0])
-                        fecha_hora_r = f"{fecha_r} {hora_r.strftime('%H:%M:%S')}"
-                        conn.execute("""
-                            INSERT INTO reserva (id_cliente, id_mesa, fecha_reserva, cantidad_personas, estado, observacion)
-                            VALUES (?, ?, ?, ?, 'CONFIRMADA', ?)
-                        """, (id_cli_r, id_mesa_r, fecha_hora_r, int(pers_r), obs_r))
-                        conn.execute("UPDATE mesa SET estado = 'RESERVADA' WHERE id_mesa = ?", (id_mesa_r,))
-                        conn.commit()
-                        st.success("Reserva registrada y mesa actualizada a RESERVADA.")
-                        st.rerun()
-    
-            st.subheader("Reservas Registradas")
-            res_df = pd.read_sql_query("""
-                SELECT r.id_reserva, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
-                       a.nombre AS ambiente, m.numero_mesa AS mesa, r.fecha_reserva,
-                       r.cantidad_personas, r.estado, r.observacion
-                FROM reserva r
-                JOIN cliente c ON r.id_cliente = c.id_cliente
-                JOIN mesa m ON r.id_mesa = m.id_mesa
-                JOIN ambiente a ON m.id_ambiente = a.id_ambiente
-                ORDER BY r.fecha_reserva DESC
-            """, conn)
-            if not res_df.empty:
-                res_df["estado"] = res_df["estado"].apply(formatear_texto_codigo)
-                res_df.columns = [
-                    "ID Reserva", "Cliente", "Ambiente", "Mesa",
-                    "Fecha y Hora", "Cantidad de Personas", "Estado", "Observación"
-                ]
-            st.dataframe(res_df, use_container_width=True, hide_index=True)
+        st.subheader("Registrar Nueva Reserva")
+        with st.form("form_nueva_reserva"):
+            clientes_r = pd.read_sql_query(
+                "SELECT id_cliente, numero_documento || ' - ' || nombres || ' ' || COALESCE(apellidos,'') AS cli FROM cliente",
+                conn
+            )
+            mesas_r = pd.read_sql_query(
+                "SELECT m.id_mesa, a.nombre || ' - Mesa ' || m.numero_mesa || ' (Cap. ' || m.capacidad || ')' AS mesa_lbl FROM mesa m JOIN ambiente a ON m.id_ambiente = a.id_ambiente WHERE m.estado = 'LIBRE'",
+                conn
+            )
+            c1, c2 = st.columns(2)
+            cli_r = c1.selectbox("Cliente", clientes_r["cli"])
+            mesa_r = c2.selectbox("Mesa Disponible", mesas_r["mesa_lbl"] if not mesas_r.empty else ["Sin mesas libres"])
 
+            c3, c4, c5 = st.columns(3)
+            fecha_r = c3.date_input("Fecha de Reserva")
+            hora_r = c4.time_input("Hora de Reserva")
+            pers_r = c5.number_input("Cantidad de Personas", min_value=1, max_value=20, value=2)
+            obs_r = st.text_input("Observación (ejemplo: Cumpleaños, ventana)")
 
-# MÓDULO 2: PEDIDOSY FACTURACIÓN
+            if st.form_submit_button("Guardar Reserva"):
+                if not mesas_r.empty:
+                    id_cli_r = int(clientes_r[clientes_r["cli"] == cli_r]["id_cliente"].values[0])
+                    id_mesa_r = int(mesas_r[mesas_r["mesa_lbl"] == mesa_r]["id_mesa"].values[0])
+                    fecha_hora_r = f"{fecha_r} {hora_r.strftime('%H:%M:%S')}"
+                    conn.execute("""
+                        INSERT INTO reserva (id_cliente, id_mesa, fecha_reserva, cantidad_personas, estado, observacion)
+                        VALUES (?, ?, ?, ?, 'CONFIRMADA', ?)
+                    """, (id_cli_r, id_mesa_r, fecha_hora_r, int(pers_r), obs_r))
+                    conn.execute("UPDATE mesa SET estado = 'RESERVADA' WHERE id_mesa = ?", (id_mesa_r,))
+                    conn.commit()
+                    st.success("Reserva registrada y mesa actualizada a RESERVADA.")
+                    st.rerun()
+
+        st.subheader("Reservas Registradas")
+        res_df = pd.read_sql_query("""
+            SELECT r.id_reserva, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
+                   a.nombre AS ambiente, m.numero_mesa AS mesa, r.fecha_reserva,
+                   r.cantidad_personas, r.estado, r.observacion
+            FROM reserva r
+            JOIN cliente c ON r.id_cliente = c.id_cliente
+            JOIN mesa m ON r.id_mesa = m.id_mesa
+            JOIN ambiente a ON m.id_ambiente = a.id_ambiente
+            ORDER BY r.fecha_reserva DESC
+        """, conn)
+        if not res_df.empty:
+            res_df["estado"] = res_df["estado"].apply(formatear_texto_codigo)
+            res_df.columns = [
+                "ID Reserva", "Cliente", "Ambiente", "Mesa",
+                "Fecha y Hora", "Cantidad de Personas", "Estado", "Observación"
+            ]
+        st.dataframe(res_df, use_container_width=True, hide_index=True)
+
+# ---------------------------------------------------------
+# MÓDULO 2: PEDIDOS Y FACTURACIÓN
+# ---------------------------------------------------------
 elif menu == "2. Pedidos y Facturación":
     st.subheader("Registro y Emisión de Comprobantes")
     st.caption(
-        "Pedido :  orden de pedido que el mozo registra para una mesa específica "
+        "Pedido: orden de pedido que el mozo registra para una mesa específica "
         "(Salón Principal: M01-M04, Terraza: T01-T02, Salón VIP: V01) para su preparación en cocina y cobro en caja."
     )
 
@@ -191,7 +351,7 @@ elif menu == "2. Pedidos y Facturación":
         usuarios_df = pd.read_sql_query("SELECT u.id_usuario, u.nombre_usuario FROM usuario u WHERE u.estado = 'ACTIVO'", conn)
         u_sel = st.selectbox("Usuario Cajero", usuarios_df["nombre_usuario"])
         f_pen = st.number_input("Fondo Inicial en Soles (S/.)", min_value=0.0, value=250.0)
-        f_usd = st.number_input("Fondo Inicial en Dólares (US\$)", min_value=0.0, value=50.0)
+        f_usd = st.number_input("Fondo Inicial en Dólares (US$)", min_value=0.0, value=50.0)
         if st.button("Abrir Turno de Caja"):
             id_u = int(usuarios_df[usuarios_df["nombre_usuario"] == u_sel]["id_usuario"].values[0])
             cur = conn.cursor()
@@ -243,7 +403,7 @@ elif menu == "2. Pedidos y Facturación":
                     st.success("Cliente registrado correctamente.")
                     st.rerun()
 
-        st.markdown("#### Agregar Platos y Bebidas al menu")
+        st.markdown("#### Agregar Platos y Bebidas al menú")
         prods_df = pd.read_sql_query("""
             SELECT p.id_producto, p.codigo, p.nombre, p.precio_venta, c.nombre AS categoria
             FROM producto p
@@ -302,7 +462,7 @@ elif menu == "2. Pedidos y Facturación":
             pg1, pg2, pg3 = st.columns(3)
             pago_ef = pg1.number_input("Efectivo en Soles (S/.)", min_value=0.0, value=float(total_neto) if tipo_doc != "PRECUENTA" else 0.0)
             pago_tc = pg2.number_input("Tarjeta Crédito o Débito (S/.)", min_value=0.0, value=0.0)
-            pago_usd = pg3.number_input("Efectivo en Dólares (US\$)", min_value=0.0, value=0.0)
+            pago_usd = pg3.number_input("Efectivo en Dólares (US$)", min_value=0.0, value=0.0)
             tc_usd = 3.75
             total_pagado = pago_ef + pago_tc + (pago_usd * tc_usd)
             vuelto = max(0.0, total_pagado - total_neto)
@@ -367,7 +527,12 @@ elif menu == "2. Pedidos y Facturación":
 
                     conn.commit()
                     st.session_state.comanda = []
+                    st.session_state["ultimo_id_venta"] = id_vta
                     st.success(f"Comprobante {tipo_doc} {serie}-{num_doc} registrado correctamente.")
+
+        if "ultimo_id_venta" in st.session_state:
+            st.markdown("#### Vista Previa del Comprobante Emitido")
+            mostrar_comprobante_ticket(conn, st.session_state["ultimo_id_venta"])
 
 # ---------------------------------------------------------
 # MÓDULO 3: PRODUCTOS, RECETAS Y COSTOS
@@ -408,15 +573,18 @@ elif menu == "3. Productos, Recetas y Costos":
             cp = st.number_input("Costo Promedio (S/.)", min_value=0.0, value=0.0)
             if st.button("Guardar Producto"):
                 if cod and nom:
-                    id_c = int(cats[cats["nombre"] == cat_s]["id_categoria"].values[0])
-                    id_u = int(ums[ums["nombre"] == um_s]["id_unidad"].values[0])
-                    conn.execute("""
-                        INSERT INTO producto (id_categoria, id_unidad, codigo, nombre, tipo, precio_venta, costo_promedio)
-                        VALUES (?, ?, ?, ?, ?, ?, ?)
-                    """, (id_c, id_u, cod, nom, tipo, pv, cp))
-                    conn.commit()
-                    st.success("Producto registrado correctamente.")
-                    st.rerun()
+                    try:
+                        id_c = int(cats[cats["nombre"] == cat_s]["id_categoria"].values[0])
+                        id_u = int(ums[ums["nombre"] == um_s]["id_unidad"].values[0])
+                        conn.execute("""
+                            INSERT INTO producto (id_categoria, id_unidad, codigo, nombre, tipo, precio_venta, costo_promedio)
+                            VALUES (?, ?, ?, ?, ?, ?, ?)
+                        """, (id_c, id_u, cod.strip().upper(), nom.strip(), tipo, pv, cp))
+                        conn.commit()
+                        st.success("Producto registrado correctamente.")
+                        st.rerun()
+                    except sqlite3.IntegrityError:
+                        st.error(f"El código '{cod}' ya existe en el catálogo. Ingrese un código diferente.")
 
     with t2:
         st.subheader("Detalle de Recetas e Insumos")
@@ -565,7 +733,7 @@ elif menu == "5. Caja, Turnos (X / Z) y Reportes":
 
     st.markdown("#### Registro Detallado de Ventas")
     ventas_df = pd.read_sql_query("""
-        SELECT v.fecha_venta, v.tipo_documento, v.serie || '-' || v.numero_documento AS comprobante,
+        SELECT v.id_venta, v.fecha_venta, v.tipo_documento, v.serie || '-' || v.numero_documento AS comprobante,
                c.numero_documento AS ruc_dni, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
                v.subtotal, v.igv_total, v.total, v.estado
         FROM venta v
@@ -573,9 +741,20 @@ elif menu == "5. Caja, Turnos (X / Z) y Reportes":
         ORDER BY v.id_venta DESC
     """, conn)
     if not ventas_df.empty:
-        ventas_df["estado"] = ventas_df["estado"].apply(formatear_texto_codigo)
-        ventas_df.columns = [
+        ventas_vista = ventas_df.drop(columns=["id_venta"]).copy()
+        ventas_vista["estado"] = ventas_vista["estado"].apply(formatear_texto_codigo)
+        ventas_vista.columns = [
             "Fecha y Hora", "Tipo de Documento", "Comprobante", "RUC / DNI",
             "Cliente", "Subtotal (S/.)", "IGV (S/.)", "Total (S/.)", "Estado"
         ]
-    st.dataframe(ventas_df, use_container_width=True, hide_index=True)
+        st.dataframe(ventas_vista, use_container_width=True, hide_index=True)
+
+        st.markdown("#### Visualizar Comprobante Impreso (Boleta / Factura / Pre-cuenta)")
+        opciones_vta = {
+            f"{r['tipo_documento']} {r['comprobante']} - {r['cliente']} (S/. {r['total']:.2f})": int(r["id_venta"])
+            for _, r in ventas_df.iterrows()
+        }
+        vta_sel = st.selectbox("Seleccione un comprobante para ver su formato impreso:", list(opciones_vta.keys()))
+        mostrar_comprobante_ticket(conn, opciones_vta[vta_sel])
+    else:
+        st.info("Aún no hay ventas registradas.")
