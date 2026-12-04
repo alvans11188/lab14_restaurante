@@ -73,13 +73,13 @@ def formatear_texto_codigo(valor):
     return mapa.get(valor, valor.replace("_", " ").title())
 
 st.title("Sistema de Gestión de Restaurante")
-st.caption("Plataforma operativa para control de salón, comandas, facturación, recetas e inventarios")
+st.caption("Plataforma operativa para control de salón, facturación, recetas e inventarios")
 
 menu = st.sidebar.radio(
     "Módulos Operativos",
     [
         "1. Ambientes, Mesas y Reservas",
-        "2. Comandas (Pedidos) y Facturación",
+        "2. Pedidos y Facturación",
         "3. Productos, Recetas y Costos",
         "4. Compras, Almacenes y Kardex",
         "5. Caja, Turnos (X / Z) y Reportes"
@@ -177,10 +177,8 @@ if menu == "1. Ambientes, Mesas y Reservas":
             st.dataframe(res_df, use_container_width=True, hide_index=True)
 
 
-# ---------------------------------------------------------
-# MÓDULO 2: COMANDAS (PEDIDOS) Y FACTURACIÓN
-# ---------------------------------------------------------
-elif menu == "2. Comandas (Pedidos) y Facturación":
+# MÓDULO 2: PEDIDOSY FACTURACIÓN
+elif menu == "2. Pedidos y Facturación":
     st.subheader("Registro y Emisión de Comprobantes")
     st.caption(
         "Una comanda es la orden de pedido que el mozo registra para una mesa específica "
@@ -189,7 +187,7 @@ elif menu == "2. Comandas (Pedidos) y Facturación":
 
     turno_df = pd.read_sql_query("SELECT * FROM turno_caja WHERE estado = 'ABIERTO' ORDER BY id_turno DESC LIMIT 1", conn)
     if turno_df.empty:
-        st.warning("No hay un turno de caja abierto. Abra un turno para registrar comandas y emitir comprobantes.")
+        st.warning("No hay un turno de caja abierto. Abra un turno para registrar y emitir comprobantes.")
         usuarios_df = pd.read_sql_query("SELECT u.id_usuario, u.nombre_usuario FROM usuario u WHERE u.estado = 'ACTIVO'", conn)
         u_sel = st.selectbox("Usuario Cajero", usuarios_df["nombre_usuario"])
         f_pen = st.number_input("Fondo Inicial en Soles (S/.)", min_value=0.0, value=250.0)
