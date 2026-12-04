@@ -72,22 +72,20 @@ def formatear_texto_codigo(valor):
     }
     return mapa.get(valor, valor.replace("_", " ").title())
 
-def mostrar_comprobante_ticket(conn, id_venta):
+def mostrar_resumen_comprobante(conn, id_venta):
     vta = pd.read_sql_query("""
         SELECT v.id_venta, v.tipo_documento, v.serie, v.numero_documento, v.fecha_venta,
                v.subtotal, v.descuento_total, v.igv_total, v.total, v.estado,
                c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
-               c.tipo_documento AS cli_tdoc, c.numero_documento AS cli_ndoc,
-               COALESCE(c.direccion, 'Tacna') AS cli_dir,
+               COALESCE(c.tipo_documento, 'DNI') AS cli_tdoc,
+               COALESCE(c.numero_documento, '00000000') AS cli_ndoc,
                m.numero_mesa AS mesa,
-               e.nombres || ' ' || e.apellidos AS mozo,
-               u.nombre_usuario AS cajero
+               e.nombres || ' ' || e.apellidos AS mozo
         FROM venta v
         LEFT JOIN cliente c ON v.id_cliente = c.id_cliente
         LEFT JOIN pedido p ON v.id_pedido = p.id_pedido
         LEFT JOIN mesa m ON p.id_mesa = m.id_mesa
         LEFT JOIN empleado e ON p.id_empleado = e.id_empleado
-        LEFT JOIN usuario u ON v.id_usuario = u.id_usuario
         WHERE v.id_venta = ?
     """, conn, params=(int(id_venta),))
 
@@ -96,140 +94,47 @@ def mostrar_comprobante_ticket(conn, id_venta):
 
     row = vta.iloc[0]
     items = pd.read_sql_query("""
-        SELECT pr.nombre, dv.cantidad, dv.precio_unitario, dv.subtotal
+        SELECT pr.nombre AS descripcion, dv.cantidad, dv.precio_unitario, dv.subtotal
         FROM detalle_venta dv
         JOIN producto pr ON dv.id_producto = pr.id_producto
         WHERE dv.id_venta = ?
     """, conn, params=(int(id_venta),))
 
     pagos = pd.read_sql_query("""
-        SELECT metodo_pago, moneda, monto, tipo_cambio
+        SELECT metodo_pago, moneda, monto
         FROM pago
         WHERE id_venta = ?
     """, conn, params=(int(id_venta),))
 
-    filas_items_html = ""
-    total_articulos = 0
-    for _, it in items.iterrows():
-        cant_int = int(it["cantidad"])
-        total_articulos += cant_int
-        filas_items_html += (
-            f"<tr>"
-            f"<td style='text-align:left; padding:2px 0;'>{it['nombre']}</td>"
-            f"<td style='text-align:center; padding:2px 4px;'>({cant_int})</td>"
-            f"<td style='text-align:right; padding:2px 0;'>{float(it['subtotal']):.2f}</td>"
-            f"</tr>"
-        )
+    with st.container(border=True):
+        st.markdown(f"### {row['tipo_documento']} {row['serie']}-{row['numero_documento']}")
 
-    filas_pagos_html = ""
-    tc_usado = 3.75
-    if not pagos.empty:
-        for _, pg in pagos.iterrows():
-            mp = formatear_texto_codigo(pg["metodo_pago"]).upper()
-            simbolo = "S/." if pg["moneda"] == "PEN" else "US$"
-            if float(pg["tipo_cambio"]) > 1:
-                tc_usado = float(pg["tipo_cambio"])
-            filas_pagos_html += (
-                f"<div style='display:flex; justify-content:space-between;'>"
-                f"<span>{mp}</span><span>{simbolo} {float(pg['monto']):.2f}</span>"
-                f"</div>"
+        d1, d2 = st.columns(2)
+        with d1:
+            st.write(f"**Cliente:** {row['cliente']}")
+            st.write(f"**{row['cli_tdoc']}:** {row['cli_ndoc']}")
+        with d2:
+            st.write(f"**Fecha y Hora:** {row['fecha_venta']}")
+            st.write(f"**Mesa:** {row['mesa'] or 'N/A'} | **Mozo:** {row['mozo'] or 'N/A'}")
+
+        if not items.empty:
+            items_vista = items.copy()
+            items_vista.columns = ["Descripción", "Cantidad", "Precio Unitario (S/.)", "Importe (S/.)"]
+            st.dataframe(items_vista, use_container_width=True, hide_index=True)
+
+        m1, m2, m3 = st.columns(3)
+        m1.metric("Subtotal", f"S/. {float(row['subtotal']):.2f}")
+        m2.metric("IGV (18%)", f"S/. {float(row['igv_total']):.2f}")
+        m3.metric("Monto Total", f"S/. {float(row['total']):.2f}")
+
+        if not pagos.empty:
+            metodos = ", ".join(
+                f"{formatear_texto_codigo(p['metodo_pago'])} ({p['moneda']} {float(p['monto']):.2f})"
+                for _, p in pagos.iterrows()
             )
-    else:
-        filas_pagos_html = "<div style='text-align:center;'>PENDIENTE DE CANCELACION</div>"
-
-    es_precuenta = row["tipo_documento"] == "PRECUENTA"
-    titulo_doc = "PRE-CUENTA" if es_precuenta else f"{row['tipo_documento']} DE VENTA"
-
-    bloque_cliente = f"""
-        <div style='margin:6px 0; border-top:1px dashed #333; padding-top:6px;'>
-            <div><strong>NOMBRE/R.S.:</strong> {row['cliente']}</div>
-            <div><strong>{row['cli_tdoc'] or 'DOC'}:</strong> {row['cli_ndoc'] or '00000000'}</div>
-            <div><strong>DIRECCION:</strong> {row['cli_dir']}</div>
-        </div>
-    """
-
-    bloque_impuestos = ""
-    if not es_precuenta:
-        bloque_impuestos = f"""
-            <div style='display:flex; justify-content:space-between;'>
-                <span>****VALOR VTA. S/.</span><span>{float(row['subtotal']):.2f}</span>
-            </div>
-            <div style='display:flex; justify-content:space-between;'>
-                <span>DESCUENTO S/.</span><span>{float(row['descuento_total']):.2f}</span>
-            </div>
-            <div style='display:flex; justify-content:space-between;'>
-                <span>I.G.V. 18%:</span><span>{float(row['igv_total']):.2f}</span>
-            </div>
-        """
-
-    pie_legal = (
-        "<div style='margin-top:8px; font-weight:bold; text-align:center;'>SOLO CONTROL INTERNO<br>NO VALIDO COMO COMPROBANTE DE PAGO</div>"
-        if es_precuenta
-        else "<div style='margin-top:8px; text-align:center;'>Gracias por su Preferencia<br>Representación impresa del comprobante</div>"
-    )
-
-    html_ticket = f"""
-    <div style="
-        max-width: 380px;
-        margin: 12px auto;
-        background-color: #ffffff;
-        color: #111111;
-        font-family: 'Courier New', Courier, monospace;
-        font-size: 13px;
-        padding: 18px 20px;
-        border: 1px solid #cccccc;
-        box-shadow: 0 4px 12px rgba(0,0,0,0.25);
-        line-height: 1.35;
-    ">
-        <div style="text-align:center; font-weight:bold; font-size:15px;">RESTAURANTE CRIOLLO TACNA</div>
-        <div style="text-align:center;">INVERSIONES TACNA S.A.C.</div>
-        <div style="text-align:center;">AV. BOLOGNESI 450 - TACNA</div>
-        <div style="text-align:center;">TELEF: 052-412000</div>
-        <div style="text-align:center;">RUC: 20101040098</div>
-        <div style="text-align:center; font-size:11px;">Aut. SUNAT: 0023845017465</div>
-        <div style="text-align:center; font-size:11px; margin-bottom:6px;">Maq. Regist. No: FFGF001669</div>
-
-        <div style="border-top:1px dashed #333; padding-top:6px; display:flex; justify-content:space-between;">
-            <span><strong>{titulo_doc}</strong></span>
-            <span><strong>{row['serie']}-{row['numero_documento']}</strong></span>
-        </div>
-        <div>FECHA: {row['fecha_venta']}</div>
-
-        {bloque_cliente}
-
-        <table style="width:100%; border-collapse:collapse; border-top:1px dashed #333; border-bottom:1px dashed #333; margin:6px 0;">
-            <thead>
-                <tr style="border-bottom:1px dashed #333;">
-                    <th style="text-align:left; padding:3px 0;">DESCRIPCION</th>
-                    <th style="text-align:center; padding:3px 4px;">CANT</th>
-                    <th style="text-align:right; padding:3px 0;">TOTAL</th>
-                </tr>
-            </thead>
-            <tbody>
-                {filas_items_html}
-            </tbody>
-        </table>
-
-        {bloque_impuestos}
-        <div style="display:flex; justify-content:space-between; font-weight:bold; font-size:14px; margin-top:4px; border-top:1px dashed #333; padding-top:4px;">
-            <span>****TOTAL S/.:</span><span>{float(row['total']):.2f}</span>
-        </div>
-
-        <div style="margin-top:6px; border-top:1px dashed #333; padding-top:6px;">
-            {filas_pagos_html}
-            <div style="display:flex; justify-content:space-between; margin-top:4px;">
-                <span>Artic: {total_articulos}</span>
-                <span>TC: {tc_usado:.3f}</span>
-            </div>
-            <div>Mozo: {row['mozo'] or 'N/A'}</div>
-            <div>USUARIO: {str(row['cajero']).upper()}</div>
-            <div>Mesa No: {row['mesa'] or 'N/A'}</div>
-        </div>
-
-        {pie_legal}
-    </div>
-    """
-    st.markdown(html_ticket, unsafe_allow_html=True)
+            st.caption(f"Pago registrado: {metodos} | Estado: {formatear_texto_codigo(row['estado'])}")
+        else:
+            st.caption(f"Estado del documento: {formatear_texto_codigo(row['estado'])}")
 
 st.title("Sistema de Gestión de Restaurante")
 st.caption("Plataforma operativa para control de salón, facturación, recetas e inventarios")
@@ -531,8 +436,8 @@ elif menu == "2. Pedidos y Facturación":
                     st.success(f"Comprobante {tipo_doc} {serie}-{num_doc} registrado correctamente.")
 
         if "ultimo_id_venta" in st.session_state:
-            st.markdown("#### Vista Previa del Comprobante Emitido")
-            mostrar_comprobante_ticket(conn, st.session_state["ultimo_id_venta"])
+            st.markdown("#### Detalle del Comprobante Emitido")
+            mostrar_resumen_comprobante(conn, st.session_state["ultimo_id_venta"])
 
 # ---------------------------------------------------------
 # MÓDULO 3: PRODUCTOS, RECETAS Y COSTOS
@@ -749,12 +654,12 @@ elif menu == "5. Caja, Turnos (X / Z) y Reportes":
         ]
         st.dataframe(ventas_vista, use_container_width=True, hide_index=True)
 
-        st.markdown("#### Visualizar Comprobante Impreso (Boleta / Factura / Pre-cuenta)")
+        st.markdown("#### Consultar Comprobante Emitido")
         opciones_vta = {
             f"{r['tipo_documento']} {r['comprobante']} - {r['cliente']} (S/. {r['total']:.2f})": int(r["id_venta"])
             for _, r in ventas_df.iterrows()
         }
-        vta_sel = st.selectbox("Seleccione un comprobante para ver su formato impreso:", list(opciones_vta.keys()))
-        mostrar_comprobante_ticket(conn, opciones_vta[vta_sel])
+        vta_sel = st.selectbox("Seleccione un comprobante para ver su detalle:", list(opciones_vta.keys()))
+        mostrar_resumen_comprobante(conn, opciones_vta[vta_sel])
     else:
         st.info("Aún no hay ventas registradas.")
