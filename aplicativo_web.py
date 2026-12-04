@@ -123,24 +123,59 @@ if menu == "1. Ambientes, Mesas y Reservas":
                         st.rerun()
 
     with t2:
-        st.subheader("Reservas Registradas")
-        res_df = pd.read_sql_query("""
-            SELECT r.id_reserva, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
-                   a.nombre AS ambiente, m.numero_mesa AS mesa, r.fecha_reserva,
-                   r.cantidad_personas, r.estado, r.observacion
-            FROM reserva r
-            JOIN cliente c ON r.id_cliente = c.id_cliente
-            JOIN mesa m ON r.id_mesa = m.id_mesa
-            JOIN ambiente a ON m.id_ambiente = a.id_ambiente
-            ORDER BY r.fecha_reserva DESC
-        """, conn)
-        if not res_df.empty:
-            res_df["estado"] = res_df["estado"].apply(formatear_texto_codigo)
-            res_df.columns = [
-                "ID Reserva", "Cliente", "Ambiente", "Mesa",
-                "Fecha y Hora", "Cantidad de Personas", "Estado", "Observación"
-            ]
-        st.dataframe(res_df, use_container_width=True, hide_index=True)
+            st.subheader("Registrar Nueva Reserva")
+            with st.form("form_nueva_reserva"):
+                clientes_r = pd.read_sql_query(
+                    "SELECT id_cliente, numero_documento || ' - ' || nombres || ' ' || COALESCE(apellidos,'') AS cli FROM cliente",
+                    conn
+                )
+                mesas_r = pd.read_sql_query(
+                    "SELECT m.id_mesa, a.nombre || ' - Mesa ' || m.numero_mesa || ' (Cap. ' || m.capacidad || ')' AS mesa_lbl FROM mesa m JOIN ambiente a ON m.id_ambiente = a.id_ambiente WHERE m.estado = 'LIBRE'",
+                    conn
+                )
+                c1, c2 = st.columns(2)
+                cli_r = c1.selectbox("Cliente", clientes_r["cli"])
+                mesa_r = c2.selectbox("Mesa Disponible", mesas_r["mesa_lbl"] if not mesas_r.empty else ["Sin mesas libres"])
+    
+                c3, c4, c5 = st.columns(3)
+                fecha_r = c3.date_input("Fecha de Reserva")
+                hora_r = c4.time_input("Hora de Reserva")
+                pers_r = c5.number_input("Cantidad de Personas", min_value=1, max_value=20, value=2)
+                obs_r = st.text_input("Observación (ejemplo: Cumpleaños, ventana)")
+    
+                if st.form_submit_button("Guardar Reserva"):
+                    if not mesas_r.empty:
+                        id_cli_r = int(clientes_r[clientes_r["cli"] == cli_r]["id_cliente"].values[0])
+                        id_mesa_r = int(mesas_r[mesas_r["mesa_lbl"] == mesa_r]["id_mesa"].values[0])
+                        fecha_hora_r = f"{fecha_r} {hora_r.strftime('%H:%M:%S')}"
+                        conn.execute("""
+                            INSERT INTO reserva (id_cliente, id_mesa, fecha_reserva, cantidad_personas, estado, observacion)
+                            VALUES (?, ?, ?, ?, 'CONFIRMADA', ?)
+                        """, (id_cli_r, id_mesa_r, fecha_hora_r, int(pers_r), obs_r))
+                        conn.execute("UPDATE mesa SET estado = 'RESERVADA' WHERE id_mesa = ?", (id_mesa_r,))
+                        conn.commit()
+                        st.success("Reserva registrada y mesa actualizada a RESERVADA.")
+                        st.rerun()
+    
+            st.subheader("Reservas Registradas")
+            res_df = pd.read_sql_query("""
+                SELECT r.id_reserva, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
+                       a.nombre AS ambiente, m.numero_mesa AS mesa, r.fecha_reserva,
+                       r.cantidad_personas, r.estado, r.observacion
+                FROM reserva r
+                JOIN cliente c ON r.id_cliente = c.id_cliente
+                JOIN mesa m ON r.id_mesa = m.id_mesa
+                JOIN ambiente a ON m.id_ambiente = a.id_ambiente
+                ORDER BY r.fecha_reserva DESC
+            """, conn)
+            if not res_df.empty:
+                res_df["estado"] = res_df["estado"].apply(formatear_texto_codigo)
+                res_df.columns = [
+                    "ID Reserva", "Cliente", "Ambiente", "Mesa",
+                    "Fecha y Hora", "Cantidad de Personas", "Estado", "Observación"
+                ]
+            st.dataframe(res_df, use_container_width=True, hide_index=True)
+
 
 # ---------------------------------------------------------
 # MÓDULO 2: COMANDAS (PEDIDOS) Y FACTURACIÓN
