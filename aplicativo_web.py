@@ -232,7 +232,7 @@ elif menu == "2. Comandas (Pedidos) y Facturación":
             nc1, nc2, nc3, nc4 = st.columns(4)
             tdoc = nc1.selectbox("Tipo de Documento", ["DNI", "RUC", "CE", "OTRO"])
             ndoc = nc2.text_input("Número de Documento")
-            nnom = nc3.text_input("Nombres o Razón Social")
+            nnom = nc3.text_input("Nombres")
             nape = nc4.text_input("Apellidos (opcional)")
             ndir = st.text_input("Dirección")
             if st.button("Guardar Cliente"):
