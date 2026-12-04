@@ -4,10 +4,13 @@ from datetime import datetime
 import pandas as pd
 import streamlit as st
 
-DB_FILE = "restaurante.db"
+DB_FILE = "restaurante_db.sqlite"
 SQL_FILE = "restaurante_sqlite.sql"
 
-st.set_page_config(page_title="Sistema Restaurante - BD II", page_icon="🍽️", layout="wide")
+st.set_page_config(
+    page_title="Sistema de Gestión de Restaurante",
+    layout="wide"
+)
 
 def get_conn():
     conn = sqlite3.connect(DB_FILE, check_same_thread=False)
@@ -15,7 +18,20 @@ def get_conn():
     return conn
 
 def init_db():
-    if not os.path.exists(DB_FILE):
+    needs_rebuild = not os.path.exists(DB_FILE)
+    if not needs_rebuild:
+        try:
+            conn = get_conn()
+            cur = conn.execute("SELECT COUNT(*) FROM producto WHERE nombre LIKE '%Campari%'")
+            if cur.fetchone()[0] > 0:
+                needs_rebuild = True
+            conn.close()
+        except Exception:
+            needs_rebuild = True
+
+    if needs_rebuild:
+        if os.path.exists(DB_FILE):
+            os.remove(DB_FILE)
         conn = get_conn()
         if os.path.exists(SQL_FILE):
             with open(SQL_FILE, "r", encoding="utf-8") as f:
@@ -25,8 +41,39 @@ def init_db():
 
 init_db()
 
-st.title("🍽️ Sistema de Gestión de Restaurante (Portable - Streamlit + SQLite)")
-st.caption("Esquema relacional alineado a restaurante_db (25 tablas + vistas vw_kardex y vw_stock_actual)")
+def formatear_texto_codigo(valor):
+    if not isinstance(valor, str):
+        return valor
+    mapa = {
+        "INGRESO_COMPRA": "Ingreso por Compra",
+        "INGRESO_AJUSTE": "Ingreso por Ajuste",
+        "INGRESO_TRANSFERENCIA": "Ingreso por Transferencia",
+        "SALIDA_VENTA": "Salida por Venta",
+        "SALIDA_AJUSTE": "Salida por Ajuste",
+        "SALIDA_TRANSFORMACION": "Salida por Transformación",
+        "SALIDA_TRANSFERENCIA": "Salida por Transferencia",
+        "TARJETA_CREDITO": "Tarjeta de Crédito",
+        "TARJETA_DEBITO": "Tarjeta de Débito",
+        "EFECTIVO": "Efectivo",
+        "TRANSFERENCIA": "Transferencia",
+        "PAGADA": "Pagada",
+        "PENDIENTE": "Pendiente",
+        "ANULADA": "Anulada",
+        "CONFIRMADA": "Confirmada",
+        "ATENDIDA": "Atendida",
+        "CANCELADA": "Cancelada",
+        "NO_ASISTIO": "No asistió",
+        "ACTIVO": "Activo",
+        "INACTIVO": "Inactivo",
+        "PLATO": "Plato",
+        "BEBIDA": "Bebida",
+        "INSUMO": "Insumo",
+        "OTRO": "Otro"
+    }
+    return mapa.get(valor, valor.replace("_", " ").title())
+
+st.title("Sistema de Gestión de Restaurante")
+st.caption("Plataforma operativa para control de salón, comandas, facturación, recetas e inventarios")
 
 menu = st.sidebar.radio(
     "Módulos Operativos",
@@ -42,12 +89,12 @@ menu = st.sidebar.radio(
 conn = get_conn()
 
 # ---------------------------------------------------------
-# 1. AMBIENTES, MESAS Y RESERVAS
+# MÓDULO 1: AMBIENTES, MESAS Y RESERVAS
 # ---------------------------------------------------------
 if menu == "1. Ambientes, Mesas y Reservas":
-    tab_mesas, tab_res = st.tabs(["🪑 Mapa de Mesas por Ambiente", "📅 Gestión de Reservas"])
+    t1, t2 = st.tabs(["Mapa de Mesas por Ambiente", "Gestión de Reservas"])
 
-    with tab_mesas:
+    with t1:
         ambientes = pd.read_sql_query("SELECT * FROM ambiente", conn)
         amb_sel = st.selectbox("Seleccione Ambiente", ambientes["nombre"])
         id_amb = int(ambientes[ambientes["nombre"] == amb_sel]["id_ambiente"].values[0])
@@ -57,364 +104,445 @@ if menu == "1. Ambientes, Mesas y Reservas":
             conn, params=(id_amb,)
         )
 
-        badge = {
-            "LIBRE": "🟢 LIBRE",
-            "OCUPADA": "🔴 OCUPADA",
-            "RESERVADA": "🔵 RESERVADA",
-            "INACTIVA": "⚫ INACTIVA"
-        }
-
         cols = st.columns(4)
         for idx, row in mesas.iterrows():
             with cols[idx % 4]:
                 with st.container(border=True):
-                    st.subheader(f"Mesa {row['numero_mesa']}")
-                    st.write(f"**Capacidad:** {row['capacidad']} pers.")
-                    st.write(f"**Estado:** {badge.get(row['estado'], row['estado'])}")
-                    estados_list = ["LIBRE", "OCUPADA", "RESERVADA", "INACTIVA"]
+                    st.markdown(f"### Mesa {row['numero_mesa']}")
+                    st.write(f"**Capacidad:** {row['capacidad']} personas")
+                    st.write(f"**Estado actual:** {row['estado']}")
                     nuevo_est = st.selectbox(
-                        "Cambiar estado", estados_list,
-                        index=estados_list.index(row["estado"]),
+                        "Cambiar estado",
+                        ["LIBRE", "OCUPADA", "RESERVADA", "INACTIVA"],
+                        index=["LIBRE", "OCUPADA", "RESERVADA", "INACTIVA"].index(row["estado"]),
                         key=f"m_{row['id_mesa']}"
                     )
-                    if st.button("Actualizar", key=f"bm_{row['id_mesa']}"):
+                    if st.button("Actualizar", key=f"btn_m_{row['id_mesa']}"):
                         conn.execute("UPDATE mesa SET estado = ? WHERE id_mesa = ?", (nuevo_est, int(row["id_mesa"])))
                         conn.commit()
                         st.rerun()
 
-    with tab_res:
+    with t2:
         st.subheader("Reservas Registradas")
         res_df = pd.read_sql_query("""
             SELECT r.id_reserva, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
-                   m.numero_mesa AS mesa, r.fecha_reserva, r.cantidad_personas, r.estado, r.observacion
+                   a.nombre AS ambiente, m.numero_mesa AS mesa, r.fecha_reserva,
+                   r.cantidad_personas, r.estado, r.observacion
             FROM reserva r
             JOIN cliente c ON r.id_cliente = c.id_cliente
             JOIN mesa m ON r.id_mesa = m.id_mesa
+            JOIN ambiente a ON m.id_ambiente = a.id_ambiente
             ORDER BY r.fecha_reserva DESC
         """, conn)
+        if not res_df.empty:
+            res_df["estado"] = res_df["estado"].apply(formatear_texto_codigo)
+            res_df.columns = [
+                "ID Reserva", "Cliente", "Ambiente", "Mesa",
+                "Fecha y Hora", "Cantidad de Personas", "Estado", "Observación"
+            ]
         st.dataframe(res_df, use_container_width=True, hide_index=True)
 
-        with st.expander("➕ Nueva Reserva"):
-            clientes = pd.read_sql_query("SELECT id_cliente, nombres || ' ' || COALESCE(apellidos,'') AS nom FROM cliente", conn)
-            mesas_all = pd.read_sql_query("SELECT id_mesa, numero_mesa FROM mesa WHERE estado != 'INACTIVA'", conn)
-            c1, c2, c3 = st.columns(3)
-            cli_s = c1.selectbox("Cliente", clientes["nom"])
-            mesa_s = c2.selectbox("Mesa", mesas_all["numero_mesa"])
-            pers = c3.number_input("Cantidad Personas", min_value=1, value=2)
-            fecha_r = st.text_input("Fecha y Hora (YYYY-MM-DD HH:MM:SS)", value=datetime.now().strftime("%Y-%m-%d 20:00:00"))
-            obs_r = st.text_input("Observación")
-            if st.button("Registrar Reserva"):
-                id_c = int(clientes[clientes["nom"] == cli_s]["id_cliente"].values[0])
-                id_m = int(mesas_all[mesas_all["numero_mesa"] == mesa_s]["id_mesa"].values[0])
-                conn.execute("""
-                    INSERT INTO reserva (id_cliente, id_mesa, fecha_reserva, cantidad_personas, estado, observacion)
-                    VALUES (?, ?, ?, ?, 'CONFIRMADA', ?)
-                """, (id_c, id_m, fecha_r, pers, obs_r))
-                conn.execute("UPDATE mesa SET estado = 'RESERVADA' WHERE id_mesa = ?", (id_m,))
-                conn.commit()
-                st.success("Reserva registrada.")
-                st.rerun()
-
 # ---------------------------------------------------------
-# 2. COMANDAS (PEDIDOS) Y FACTURACIÓN
+# MÓDULO 2: COMANDAS (PEDIDOS) Y FACTURACIÓN
 # ---------------------------------------------------------
 elif menu == "2. Comandas (Pedidos) y Facturación":
-    st.subheader("🧾 Toma de Pedido y Emisión de Comprobante (venta + pago)")
+    st.subheader("Registro de Comandas y Emisión de Comprobantes")
+    st.caption(
+        "Una comanda es la orden de pedido que el mozo registra para una mesa específica "
+        "(Salón Principal: M01-M04, Terraza: T01-T02, Salón VIP: V01) para su preparación en cocina y cobro en caja."
+    )
 
     turno_df = pd.read_sql_query("SELECT * FROM turno_caja WHERE estado = 'ABIERTO' ORDER BY id_turno DESC LIMIT 1", conn)
     if turno_df.empty:
-        st.warning("⚠️ No existe un turno abierto en `turno_caja`. Abra un turno en el módulo 5 para poder facturar.")
-        st.stop()
-
-    id_usuario_caja = int(turno_df["id_usuario"].values[0])
-
-    if "comanda" not in st.session_state:
-        st.session_state.comanda = []
-
-    c1, c2, c3, c4 = st.columns(4)
-    tipo_doc = c1.selectbox("Tipo Documento", ["BOLETA", "FACTURA", "TICKET", "PRECUENTA"])
-    mesas_df = pd.read_sql_query("SELECT id_mesa, numero_mesa FROM mesa", conn)
-    mesa_sel = c2.selectbox("Mesa", mesas_df["numero_mesa"])
-    mozos_df = pd.read_sql_query("""
-        SELECT e.id_empleado, e.nombres || ' ' || e.apellidos AS mozo
-        FROM empleado e JOIN cargo c ON e.id_cargo = c.id_cargo
-        WHERE c.nombre = 'Mozo' AND e.estado = 'ACTIVO'
-    """, conn)
-    mozo_sel = c3.selectbox("Mozo", mozos_df["mozo"])
-    clientes_df = pd.read_sql_query("SELECT id_cliente, COALESCE(numero_documento,'') || ' - ' || nombres AS cli FROM cliente", conn)
-    cli_sel = c4.selectbox("Cliente", clientes_df["cli"])
-
-    st.markdown("#### Agregar Productos al Pedido")
-    prods_df = pd.read_sql_query("SELECT id_producto, codigo, nombre, precio_venta, porcentaje_igv FROM producto WHERE tipo IN ('PLATO','BEBIDA') AND estado = 'ACTIVO'", conn)
-    p1, p2, p3 = st.columns([3, 1, 1])
-    prod_sel = p1.selectbox("Producto", prods_df["nombre"])
-    cant = p2.number_input("Cantidad", min_value=1.0, value=1.0, step=1.0)
-    if p3.button("➕ Añadir", use_container_width=True):
-        row_p = prods_df[prods_df["nombre"] == prod_sel].iloc[0]
-        st.session_state.comanda.append({
-            "id_producto": int(row_p["id_producto"]),
-            "codigo": row_p["codigo"],
-            "nombre": row_p["nombre"],
-            "precio_unitario": float(row_p["precio_venta"]),
-            "cantidad": float(cant),
-            "subtotal": float(row_p["precio_venta"]) * float(cant)
-        })
-
-    if st.session_state.comanda:
-        df_cmd = pd.DataFrame(st.session_state.comanda)
-        st.dataframe(df_cmd[["codigo", "nombre", "precio_unitario", "cantidad", "subtotal"]], use_container_width=True, hide_index=True)
-
-        total_bruto = df_cmd["subtotal"].sum()
-        c_desc, c_serv = st.columns(2)
-        descuento_tot = c_desc.number_input("Descuento Total (S/.)", min_value=0.0, max_value=float(total_bruto), value=0.0)
-        servicio_tot = c_serv.number_input("Cargo por Servicio (S/.)", min_value=0.0, value=0.0)
-
-        neto_con_igv = total_bruto - descuento_tot
-        subtotal_sin_igv = round(neto_con_igv / 1.18, 2)
-        igv_tot = round(neto_con_igv - subtotal_sin_igv, 2)
-        total_final = round(neto_con_igv + servicio_tot, 2)
-
-        m1, m2, m3, m4 = st.columns(4)
-        m1.metric("Subtotal", f"S/. {subtotal_sin_igv:.2f}")
-        m2.metric("IGV (18%)", f"S/. {igv_tot:.2f}")
-        m3.metric("Servicio", f"S/. {servicio_tot:.2f}")
-        m4.metric("TOTAL", f"S/. {total_final:.2f}")
-
-        st.markdown("#### Registro de Pago (`pago`)")
-        pg1, pg2, pg3, pg4 = st.columns(4)
-        metodo = pg1.selectbox("Método de Pago", ["EFECTIVO", "TARJETA_CREDITO", "TARJETA_DEBITO", "TRANSFERENCIA", "OTRO"])
-        moneda = pg2.selectbox("Moneda", ["PEN", "USD"])
-        tc = pg3.number_input("Tipo de Cambio", min_value=1.0, value=1.0 if moneda == "PEN" else 3.75, step=0.01)
-        monto_pago = pg4.number_input("Monto Recibido", min_value=0.0, value=float(total_final) if moneda == "PEN" else round(total_final / tc, 2))
-
-        b1, b2 = st.columns(2)
-        if b1.button("🗑️ Limpiar Comanda", use_container_width=True):
-            st.session_state.comanda = []
-            st.rerun()
-
-        if b2.button("✅ Guardar Pedido y Emitir Venta", type="primary", use_container_width=True):
+        st.warning("No hay un turno de caja abierto. Abra un turno para registrar comandas y emitir comprobantes.")
+        usuarios_df = pd.read_sql_query("SELECT u.id_usuario, u.nombre_usuario FROM usuario u WHERE u.estado = 'ACTIVO'", conn)
+        u_sel = st.selectbox("Usuario Cajero", usuarios_df["nombre_usuario"])
+        f_pen = st.number_input("Fondo Inicial en Soles (S/.)", min_value=0.0, value=250.0)
+        f_usd = st.number_input("Fondo Inicial en Dólares (US\$)", min_value=0.0, value=50.0)
+        if st.button("Abrir Turno de Caja"):
+            id_u = int(usuarios_df[usuarios_df["nombre_usuario"] == u_sel]["id_usuario"].values[0])
             cur = conn.cursor()
-            id_mesa = int(mesas_df[mesas_df["numero_mesa"] == mesa_sel]["id_mesa"].values[0])
-            id_emp = int(mozos_df[mozos_df["mozo"] == mozo_sel]["id_empleado"].values[0])
-            id_cli = int(clientes_df[clientes_df["cli"] == cli_sel]["id_cliente"].values[0])
-            ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-
-            # 1. Insertar en pedido y detalle_pedido
-            estado_ped = "ABIERTO" if tipo_doc == "PRECUENTA" else "CERRADO"
-            cur.execute("""
-                INSERT INTO pedido (id_cliente, id_empleado, id_mesa, fecha_pedido, estado)
-                VALUES (?, ?, ?, ?, ?)
-            """, (id_cli, id_emp, id_mesa, ahora, estado_ped))
-            id_pedido = cur.lastrowid
-
-            for item in st.session_state.comanda:
-                cur.execute("""
-                    INSERT INTO detalle_pedido (id_pedido, id_producto, cantidad, precio_unitario, estado)
-                    VALUES (?, ?, ?, ?, 'ENTREGADO')
-                """, (id_pedido, item["id_producto"], item["cantidad"], item["precio_unitario"]))
-
-            # 2. Insertar en venta y detalle_venta
-            serie = "F001" if tipo_doc == "FACTURA" else ("B001" if tipo_doc == "BOLETA" else "T001")
-            nro_doc = datetime.now().strftime("%H%M%S")
-            estado_vta = "PENDIENTE" if tipo_doc == "PRECUENTA" else "PAGADA"
-
-            cur.execute("""
-                INSERT INTO venta (id_pedido, id_cliente, id_usuario, fecha_venta, tipo_documento, serie, numero_documento, moneda, subtotal, descuento_total, igv_total, servicio_total, total, estado)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-            """, (id_pedido, id_cli, id_usuario_caja, ahora, tipo_doc, serie, nro_doc, moneda, subtotal_sin_igv, descuento_tot, igv_tot, servicio_tot, total_final, estado_vta))
-            id_venta = cur.lastrowid
-
-            if descuento_tot > 0:
-                cur.execute("INSERT INTO descuento (id_venta, id_usuario, tipo, valor, motivo) VALUES (?, ?, 'MONTO', ?, 'Descuento en caja')",
-                            (id_venta, id_usuario_caja, descuento_tot))
-
-            for item in st.session_state.comanda:
-                cur.execute("""
-                    INSERT INTO detalle_venta (id_venta, id_producto, cantidad, precio_unitario, subtotal)
-                    VALUES (?, ?, ?, ?, ?)
-                """, (id_venta, item["id_producto"], item["cantidad"], item["precio_unitario"], item["subtotal"]))
-
-                # 3. Registrar SALIDA_VENTA en movimiento_inventario (alimenta vw_kardex y vw_stock_actual)
-                if tipo_doc != "PRECUENTA":
-                    cur.execute("""
-                        INSERT INTO movimiento_inventario (id_producto, id_almacen, id_usuario, fecha_movimiento, tipo, cantidad, documento_referencia, observacion)
-                        VALUES (?, 2, ?, ?, 'SALIDA_VENTA', ?, ?, 'Descarga automatica POS')
-                    """, (item["id_producto"], id_usuario_caja, ahora, item["cantidad"], f"{serie}-{nro_doc}"))
-
-            # 4. Registrar pago y actualizar estado de mesa
-            if tipo_doc != "PRECUENTA" and monto_pago > 0:
-                cur.execute("""
-                    INSERT INTO pago (id_venta, fecha_pago, metodo_pago, moneda, monto, tipo_cambio)
-                    VALUES (?, ?, ?, ?, ?, ?)
-                """, (id_venta, ahora, metodo, moneda, monto_pago, tc))
-                cur.execute("UPDATE mesa SET estado = 'LIBRE' WHERE id_mesa = ?", (id_mesa,))
-            else:
-                cur.execute("UPDATE mesa SET estado = 'OCUPADA' WHERE id_mesa = ?", (id_mesa,))
-
+            cur.execute("INSERT INTO turno_caja (id_usuario, fondo_inicial_pen, fondo_inicial_usd, estado) VALUES (?, ?, ?, 'ABIERTO')", (id_u, f_pen, f_usd))
+            id_t = cur.lastrowid
+            cur.execute("INSERT INTO movimiento_caja (id_turno, id_usuario, tipo, moneda, monto, motivo) VALUES (?, ?, 'FONDO_FIJO', 'PEN', ?, 'Apertura de caja')", (id_t, id_u, f_pen))
             conn.commit()
+            st.success("Turno de caja abierto correctamente.")
+            st.rerun()
+    else:
+        id_turno = int(turno_df["id_turno"].values[0])
+        st.info(f"Turno de Caja Activo: Nro. {id_turno} | Fecha de apertura: {turno_df['fecha_apertura'].values[0]}")
+
+        if "comanda" not in st.session_state:
             st.session_state.comanda = []
-            st.success(f"✅ {tipo_doc} {serie}-{nro_doc} registrada correctamente por S/. {total_final:.2f}")
+
+        c1, c2, c3, c4 = st.columns(4)
+        tipo_doc = c1.selectbox("Tipo de Comprobante", ["BOLETA", "FACTURA", "TICKET", "PRECUENTA"])
+        mesas_df = pd.read_sql_query(
+            "SELECT m.id_mesa, a.nombre || ' - Mesa ' || m.numero_mesa AS etiqueta FROM mesa m JOIN ambiente a ON m.id_ambiente = a.id_ambiente ORDER BY m.id_mesa",
+            conn
+        )
+        mesa_sel = c2.selectbox("Ubicación / Mesa", mesas_df["etiqueta"])
+        mozos_df = pd.read_sql_query(
+            "SELECT e.id_empleado, e.nombres || ' ' || e.apellidos AS mozo FROM empleado e JOIN cargo c ON e.id_cargo = c.id_cargo WHERE c.nombre = 'Mozo'",
+            conn
+        )
+        mozo_sel = c3.selectbox("Mozo Asignado", mozos_df["mozo"])
+        clientes_df = pd.read_sql_query(
+            "SELECT id_cliente, numero_documento || ' - ' || nombres || ' ' || COALESCE(apellidos,'') AS cli FROM cliente",
+            conn
+        )
+        cli_sel = c4.selectbox("Cliente", clientes_df["cli"])
+
+        with st.expander("Registrar Nuevo Cliente"):
+            nc1, nc2, nc3, nc4 = st.columns(4)
+            tdoc = nc1.selectbox("Tipo de Documento", ["DNI", "RUC", "CE", "OTRO"])
+            ndoc = nc2.text_input("Número de Documento")
+            nnom = nc3.text_input("Nombres o Razón Social")
+            nape = nc4.text_input("Apellidos (opcional)")
+            ndir = st.text_input("Dirección")
+            if st.button("Guardar Cliente"):
+                if ndoc and nnom:
+                    conn.execute(
+                        "INSERT OR IGNORE INTO cliente (nombres, apellidos, tipo_documento, numero_documento, direccion) VALUES (?, ?, ?, ?, ?)",
+                        (nnom, nape, tdoc, ndoc, ndir)
+                    )
+                    conn.commit()
+                    st.success("Cliente registrado correctamente.")
+                    st.rerun()
+
+        st.markdown("#### Agregar Platos y Bebidas a la Comanda")
+        prods_df = pd.read_sql_query("""
+            SELECT p.id_producto, p.codigo, p.nombre, p.precio_venta, c.nombre AS categoria
+            FROM producto p
+            JOIN categoria c ON p.id_categoria = c.id_categoria
+            WHERE p.tipo IN ('PLATO','BEBIDA') AND p.estado = 'ACTIVO'
+            ORDER BY c.id_categoria, p.nombre
+        """, conn)
+
+        f1, f2, f3, f4 = st.columns([1.5, 2.5, 1, 1])
+        cats_disponibles = ["Todas"] + prods_df["categoria"].unique().tolist()
+        cat_filtro = f1.selectbox("Tipo de Plato", cats_disponibles)
+
+        if cat_filtro != "Todas":
+            prods_filtrados = prods_df[prods_df["categoria"] == cat_filtro]
+        else:
+            prods_filtrados = prods_df
+
+        prod_sel = f2.selectbox("Plato o Bebida", prods_filtrados["nombre"])
+        cant = f3.number_input("Cantidad", min_value=1, value=1)
+        f4.write("")
+        f4.write("")
+        if f4.button("Añadir a Comanda", use_container_width=True):
+            row_p = prods_filtrados[prods_filtrados["nombre"] == prod_sel].iloc[0]
+            st.session_state.comanda.append({
+                "id_producto": int(row_p["id_producto"]),
+                "codigo": row_p["codigo"],
+                "categoria": row_p["categoria"],
+                "nombre": row_p["nombre"],
+                "precio_unitario": float(row_p["precio_venta"]),
+                "cantidad": float(cant),
+                "subtotal": float(row_p["precio_venta"]) * float(cant)
+            })
+
+        if st.session_state.comanda:
+            df_cmd = pd.DataFrame(st.session_state.comanda)
+            df_vista = df_cmd[["codigo", "categoria", "nombre", "precio_unitario", "cantidad", "subtotal"]].copy()
+            df_vista.columns = ["Código", "Categoría", "Producto", "Precio Unitario (S/.)", "Cantidad", "Subtotal (S/.)"]
+            st.dataframe(df_vista, use_container_width=True, hide_index=True)
+
+            if st.button("Limpiar Comanda"):
+                st.session_state.comanda = []
+                st.rerun()
+
+            bruto = df_cmd["subtotal"].sum()
+            dcto = st.number_input("Descuento Total (S/.)", min_value=0.0, max_value=float(bruto), value=0.0)
+            total_neto = bruto - dcto
+            sub_sin_igv = round(total_neto / 1.18, 2)
+            igv_calc = round(total_neto - sub_sin_igv, 2)
+
+            m1, m2, m3 = st.columns(3)
+            m1.metric("Subtotal (Valor Venta)", f"S/. {sub_sin_igv:.2f}")
+            m2.metric("IGV (18%)", f"S/. {igv_calc:.2f}")
+            m3.metric("Total a Pagar", f"S/. {total_neto:.2f}")
+
+            st.markdown("#### Modalidad de Pago")
+            pg1, pg2, pg3 = st.columns(3)
+            pago_ef = pg1.number_input("Efectivo en Soles (S/.)", min_value=0.0, value=float(total_neto) if tipo_doc != "PRECUENTA" else 0.0)
+            pago_tc = pg2.number_input("Tarjeta Crédito o Débito (S/.)", min_value=0.0, value=0.0)
+            pago_usd = pg3.number_input("Efectivo en Dólares (US\$)", min_value=0.0, value=0.0)
+            tc_usd = 3.75
+            total_pagado = pago_ef + pago_tc + (pago_usd * tc_usd)
+            vuelto = max(0.0, total_pagado - total_neto)
+            st.write(f"**Total Pagado Equivalente:** S/. {total_pagado:.2f} | **Vuelto:** S/. {vuelto:.2f}")
+
+            if st.button("Registrar Comanda y Emitir Comprobante"):
+                if tipo_doc != "PRECUENTA" and total_pagado + 0.01 < total_neto:
+                    st.error("El monto pagado es menor al total a pagar.")
+                else:
+                    id_mesa = int(mesas_df[mesas_df["etiqueta"] == mesa_sel]["id_mesa"].values[0])
+                    id_emp = int(mozos_df[mozos_df["mozo"] == mozo_sel]["id_empleado"].values[0])
+                    id_cli = int(clientes_df[clientes_df["cli"] == cli_sel]["id_cliente"].values[0])
+                    id_usr = int(turno_df["id_usuario"].values[0])
+                    serie = tipo_doc[0] + "001"
+                    num_doc = datetime.now().strftime("%H%M%S")
+
+                    cur = conn.cursor()
+                    cur.execute(
+                        "INSERT INTO pedido (id_cliente, id_empleado, id_mesa, estado) VALUES (?, ?, ?, ?)",
+                        (id_cli, id_emp, id_mesa, "ABIERTO" if tipo_doc == "PRECUENTA" else "CERRADO")
+                    )
+                    id_ped = cur.lastrowid
+
+                    for it in st.session_state.comanda:
+                        cur.execute(
+                            "INSERT INTO detalle_pedido (id_pedido, id_producto, cantidad, precio_unitario, estado) VALUES (?, ?, ?, ?, ?)",
+                            (id_ped, it["id_producto"], it["cantidad"], it["precio_unitario"], "ENTREGADO")
+                        )
+
+                    cur.execute("""
+                        INSERT INTO venta (id_pedido, id_cliente, id_usuario, tipo_documento, serie, numero_documento, moneda, subtotal, descuento_total, igv_total, total, estado)
+                        VALUES (?, ?, ?, ?, ?, ?, 'PEN', ?, ?, ?, ?, ?)
+                    """, (id_ped, id_cli, id_usr, tipo_doc, serie, num_doc, sub_sin_igv, dcto, igv_calc, total_neto, "PENDIENTE" if tipo_doc == "PRECUENTA" else "PAGADA"))
+                    id_vta = cur.lastrowid
+
+                    if dcto > 0:
+                        cur.execute("INSERT INTO descuento (id_venta, id_usuario, tipo, valor, motivo) VALUES (?, ?, 'MONTO', ?, 'Descuento aplicado en caja')", (id_vta, id_usr, dcto))
+
+                    for it in st.session_state.comanda:
+                        cur.execute("""
+                            INSERT INTO detalle_venta (id_venta, id_producto, cantidad, precio_unitario, porcentaje_igv, subtotal)
+                            VALUES (?, ?, ?, ?, 18, ?)
+                        """, (id_vta, it["id_producto"], it["cantidad"], it["precio_unitario"], it["subtotal"]))
+
+                        if tipo_doc != "PRECUENTA":
+                            almacen_dest = 1 if it["categoria"] == "Bebidas" else 2
+                            cur.execute("""
+                                INSERT INTO movimiento_inventario (id_producto, id_almacen, id_usuario, tipo, cantidad, costo_unitario, documento_referencia, observacion)
+                                VALUES (?, ?, ?, 'SALIDA_VENTA', ?, 0, ?, 'Descarga automática por venta')
+                            """, (it["id_producto"], almacen_dest, id_usr, it["cantidad"], f"{serie}-{num_doc}"))
+
+                    if tipo_doc != "PRECUENTA":
+                        if pago_ef > 0:
+                            cur.execute("INSERT INTO pago (id_venta, metodo_pago, moneda, monto, tipo_cambio) VALUES (?, 'EFECTIVO', 'PEN', ?, 1.0)", (id_vta, pago_ef - vuelto))
+                        if pago_tc > 0:
+                            cur.execute("INSERT INTO pago (id_venta, metodo_pago, moneda, monto, tipo_cambio) VALUES (?, 'TARJETA_CREDITO', 'PEN', ?, 1.0)", (id_vta, pago_tc))
+                        if pago_usd > 0:
+                            cur.execute("INSERT INTO pago (id_venta, metodo_pago, moneda, monto, tipo_cambio) VALUES (?, 'EFECTIVO', 'USD', ?, ?)", (id_vta, pago_usd, tc_usd))
+                        cur.execute("UPDATE mesa SET estado = 'LIBRE' WHERE id_mesa = ?", (id_mesa,))
+                    else:
+                        cur.execute("UPDATE mesa SET estado = 'OCUPADA' WHERE id_mesa = ?", (id_mesa,))
+
+                    conn.commit()
+                    st.session_state.comanda = []
+                    st.success(f"Comprobante {tipo_doc} {serie}-{num_doc} registrado correctamente.")
 
 # ---------------------------------------------------------
-# 3. PRODUCTOS, RECETAS Y COSTOS
+# MÓDULO 3: PRODUCTOS, RECETAS Y COSTOS
 # ---------------------------------------------------------
 elif menu == "3. Productos, Recetas y Costos":
-    t1, t2 = st.tabs(["📦 Catálogo de Productos (`producto`)", "🍲 Recetas e Insumos (`receta` + `detalle_receta`)"])
+    t1, t2 = st.tabs(["Catálogo de Productos", "Recetas e Insumos"])
 
     with t1:
-        df_prod = pd.read_sql_query("""
+        st.subheader("Catálogo de Entradas, Segundos, Bebidas e Insumos")
+        df_p = pd.read_sql_query("""
             SELECT p.codigo, p.nombre, c.nombre AS categoria, u.abreviatura AS unidad,
-                   p.tipo, p.precio_venta, p.costo_promedio, p.stock_minimo, p.estado
+                   p.tipo, p.precio_venta, p.costo_promedio, p.stock_minimo, p.stock_maximo, p.estado
             FROM producto p
             JOIN categoria c ON p.id_categoria = c.id_categoria
             JOIN unidad_medida u ON p.id_unidad = u.id_unidad
+            ORDER BY c.id_categoria, p.nombre
         """, conn)
-        st.dataframe(df_prod, use_container_width=True, hide_index=True)
+        if not df_p.empty:
+            df_p["tipo"] = df_p["tipo"].apply(formatear_texto_codigo)
+            df_p["estado"] = df_p["estado"].apply(formatear_texto_codigo)
+            df_p.columns = [
+                "Código", "Producto", "Categoría", "Unidad", "Tipo",
+                "Precio de Venta (S/.)", "Costo Promedio (S/.)", "Stock Mínimo", "Stock Máximo", "Estado"
+            ]
+        st.dataframe(df_p, use_container_width=True, hide_index=True)
 
-        with st.expander("➕ Nuevo Producto / Insumo"):
-            with st.form("form_prod"):
-                c1, c2, c3 = st.columns(3)
-                cod = c1.text_input("Código (ej. GR011050)")
-                nom = c2.text_input("Nombre")
-                tipo = c3.selectbox("Tipo", ["PLATO", "BEBIDA", "INSUMO", "OTRO"])
-                cats = pd.read_sql_query("SELECT id_categoria, nombre FROM categoria", conn)
-                unds = pd.read_sql_query("SELECT id_unidad, nombre FROM unidad_medida", conn)
-                c4, c5, c6 = st.columns(3)
-                cat_s = c4.selectbox("Categoría", cats["nombre"])
-                und_s = c5.selectbox("Unidad Medida", unds["nombre"])
-                pv = c6.number_input("Precio Venta (S/.)", min_value=0.0, value=20.0)
-                if st.form_submit_button("Guardar Producto"):
+        with st.expander("Registrar Nuevo Producto"):
+            c1, c2, c3 = st.columns(3)
+            cod = c1.text_input("Código (ejemplo: SEG007)")
+            nom = c2.text_input("Nombre del Producto")
+            tipo = c3.selectbox("Tipo de Producto", ["PLATO", "BEBIDA", "INSUMO", "OTRO"])
+            cats = pd.read_sql_query("SELECT id_categoria, nombre FROM categoria", conn)
+            ums = pd.read_sql_query("SELECT id_unidad, nombre FROM unidad_medida", conn)
+            c4, c5, c6 = st.columns(3)
+            cat_s = c4.selectbox("Categoría", cats["nombre"])
+            um_s = c5.selectbox("Unidad de Medida", ums["nombre"])
+            pv = c6.number_input("Precio de Venta (S/.)", min_value=0.0, value=0.0)
+            cp = st.number_input("Costo Promedio (S/.)", min_value=0.0, value=0.0)
+            if st.button("Guardar Producto"):
+                if cod and nom:
                     id_c = int(cats[cats["nombre"] == cat_s]["id_categoria"].values[0])
-                    id_u = int(unds[unds["nombre"] == und_s]["id_unidad"].values[0])
+                    id_u = int(ums[ums["nombre"] == um_s]["id_unidad"].values[0])
                     conn.execute("""
-                        INSERT INTO producto (id_categoria, id_unidad, codigo, nombre, tipo, precio_venta)
-                        VALUES (?, ?, ?, ?, ?, ?)
-                    """, (id_c, id_u, cod, nom, tipo, pv))
+                        INSERT INTO producto (id_categoria, id_unidad, codigo, nombre, tipo, precio_venta, costo_promedio)
+                        VALUES (?, ?, ?, ?, ?, ?, ?)
+                    """, (id_c, id_u, cod, nom, tipo, pv, cp))
                     conn.commit()
-                    st.success("Producto registrado.")
+                    st.success("Producto registrado correctamente.")
                     st.rerun()
 
     with t2:
+        st.subheader("Detalle de Recetas e Insumos")
         recetas_df = pd.read_sql_query("""
-            SELECT r.id_receta, p.codigo, p.nombre AS plato, r.nombre AS receta, r.rendimiento, r.porcentaje_servicio, r.porcentaje_utilidad
-            FROM receta r JOIN producto p ON r.id_producto = p.id_producto
+            SELECT r.id_receta, p.codigo, p.nombre AS plato, r.nombre AS receta, r.rendimiento,
+                   r.porcentaje_servicio, r.porcentaje_utilidad
+            FROM receta r
+            JOIN producto p ON r.id_producto = p.id_producto
         """, conn)
-        st.dataframe(recetas_df, use_container_width=True, hide_index=True)
 
         if not recetas_df.empty:
+            recetas_vista = recetas_df.copy()
+            recetas_vista.columns = [
+                "ID Receta", "Código", "Plato", "Nombre de Receta",
+                "Rendimiento", "Porcentaje de Servicio (%)", "Porcentaje de Utilidad (%)"
+            ]
+            st.dataframe(recetas_vista, use_container_width=True, hide_index=True)
+
             rec_sel = st.selectbox("Ver insumos de la receta:", recetas_df["receta"])
             id_rec = int(recetas_df[recetas_df["receta"] == rec_sel]["id_receta"].values[0])
-            det_rec = pd.read_sql_query("""
-                SELECT p.codigo, p.nombre AS insumo, u.abreviatura AS unidad, dr.cantidad, dr.costo_referencial,
-                       ROUND(dr.cantidad * dr.costo_referencial, 4) AS costo_total
+            det_r = pd.read_sql_query("""
+                SELECT p.codigo, p.nombre AS insumo, u.abreviatura AS unidad,
+                       dr.cantidad, dr.costo_referencial, ROUND(dr.cantidad * dr.costo_referencial, 2) AS costo_total
                 FROM detalle_receta dr
                 JOIN producto p ON dr.id_insumo = p.id_producto
                 JOIN unidad_medida u ON p.id_unidad = u.id_unidad
                 WHERE dr.id_receta = ?
             """, conn, params=(id_rec,))
-            st.dataframe(det_rec, use_container_width=True, hide_index=True)
-            st.metric("Costo Total de Insumos", f"S/. {det_rec['costo_total'].sum():.4f}")
+            costo_total_insumos = det_r["costo_total"].sum()
+            det_r.columns = [
+                "Código", "Insumo", "Unidad de Medida", "Cantidad Requerida",
+                "Costo Referencial (S/.)", "Costo Total (S/.)"
+            ]
+            st.dataframe(det_r, use_container_width=True, hide_index=True)
+            st.metric("Costo Total de Insumos", f"S/. {costo_total_insumos:.2f}")
 
 # ---------------------------------------------------------
-# 4. COMPRAS, ALMACENES Y KARDEX
+# MÓDULO 4: COMPRAS, ALMACENES Y KARDEX
 # ---------------------------------------------------------
 elif menu == "4. Compras, Almacenes y Kardex":
-    t_stock, t_kardex, t_mov = st.tabs(["📊 Stock Actual (`vw_stock_actual`)", "📜 Kardex (`vw_kardex`)", "➕ Registrar Movimiento"])
+    t1, t2, t3 = st.tabs(["Stock Actual", "Kardex", "Registrar Movimiento"])
 
-    with t_stock:
-        st.subheader("Stock Consolidado por Almacén (Vista `vw_stock_actual`)")
-        st.dataframe(pd.read_sql_query("SELECT * FROM vw_stock_actual", conn), use_container_width=True, hide_index=True)
+    with t1:
+        st.subheader("Stock Actual por Almacén")
+        stock_df = pd.read_sql_query("SELECT * FROM vw_stock_actual WHERE stock_actual <> 0", conn)
+        if not stock_df.empty:
+            stock_df = stock_df[["codigo", "producto", "almacen", "stock_actual", "stock_minimo", "stock_maximo"]]
+            stock_df.columns = [
+                "Código", "Producto", "Almacén", "Stock Actual", "Stock Mínimo", "Stock Máximo"
+            ]
+        st.dataframe(stock_df, use_container_width=True, hide_index=True)
 
-    with t_kardex:
-        st.subheader("Historial de Entradas y Salidas (Vista `vw_kardex`)")
-        st.dataframe(pd.read_sql_query("SELECT * FROM vw_kardex ORDER BY id_movimiento DESC", conn), use_container_width=True, hide_index=True)
+    with t2:
+        st.subheader("Historial de Entradas y Salidas")
+        kardex_df = pd.read_sql_query("SELECT * FROM vw_kardex ORDER BY id_movimiento DESC", conn)
+        if not kardex_df.empty:
+            kardex_df["tipo"] = kardex_df["tipo"].apply(formatear_texto_codigo)
+            kardex_df.columns = [
+                "ID Movimiento", "Fecha y Hora", "Código", "Producto", "Almacén",
+                "Tipo de Movimiento", "Entrada", "Salida", "Costo Unitario (S/.)", "Documento de Referencia"
+            ]
+        st.dataframe(kardex_df, use_container_width=True, hide_index=True)
 
-    with t_mov:
-        with st.form("mov_inv"):
-            prods = pd.read_sql_query("SELECT id_producto, nombre FROM producto", conn)
-            alms = pd.read_sql_query("SELECT id_almacen, nombre FROM almacen", conn)
-            c1, c2, c3 = st.columns(3)
-            p_s = c1.selectbox("Producto", prods["nombre"])
-            a_s = c2.selectbox("Almacén", alms["nombre"])
-            t_s = c3.selectbox("Tipo Movimiento", ["INGRESO_COMPRA", "INGRESO_AJUSTE", "SALIDA_AJUSTE", "SALIDA_TRANSFORMACION"])
-            c4, c5, c6 = st.columns(3)
-            cant_m = c4.number_input("Cantidad", min_value=0.01, value=10.0)
-            costo_m = c5.number_input("Costo Unitario (S/.)", min_value=0.0, value=5.0)
-            doc_m = c6.text_input("Documento Referencia", value="GUIA-001")
-            obs_m = st.text_input("Observación")
-            if st.form_submit_button("Registrar en Kardex"):
-                id_p = int(prods[prods["nombre"] == p_s]["id_producto"].values[0])
-                id_a = int(alms[alms["nombre"] == a_s]["id_almacen"].values[0])
-                conn.execute("""
-                    INSERT INTO movimiento_inventario (id_producto, id_almacen, id_usuario, tipo, cantidad, costo_unitario, documento_referencia, observacion)
-                    VALUES (?, ?, 1, ?, ?, ?, ?, ?)
-                """, (id_p, id_a, t_s, cant_m, costo_m, doc_m, obs_m))
-                conn.commit()
-                st.success("Movimiento registrado en `movimiento_inventario`.")
-                st.rerun()
+    with t3:
+        st.subheader("Registrar Movimiento de Inventario")
+        prods = pd.read_sql_query("SELECT id_producto, nombre FROM producto ORDER BY nombre", conn)
+        alms = pd.read_sql_query("SELECT id_almacen, nombre FROM almacen", conn)
+        opciones_mov = {
+            "Ingreso por Compra": "INGRESO_COMPRA",
+            "Ingreso por Ajuste": "INGRESO_AJUSTE",
+            "Salida por Ajuste": "SALIDA_AJUSTE",
+            "Salida por Transformación": "SALIDA_TRANSFORMACION"
+        }
+        tipo_m_label = st.selectbox("Tipo de Movimiento", list(opciones_mov.keys()))
+        tipo_m = opciones_mov[tipo_m_label]
+        p_s = st.selectbox("Producto", prods["nombre"])
+        a_s = st.selectbox("Almacén", alms["nombre"])
+        cant_m = st.number_input("Cantidad", min_value=0.01, value=5.0)
+        costo_m = st.number_input("Costo Unitario (S/.)", min_value=0.0, value=10.0)
+        doc_ref = st.text_input("Documento de Referencia", value="GUIA-001")
+        obs_m = st.text_input("Observación", value="Movimiento registrado en almacén")
+        if st.button("Grabar Movimiento"):
+            id_p = int(prods[prods["nombre"] == p_s]["id_producto"].values[0])
+            id_a = int(alms[alms["nombre"] == a_s]["id_almacen"].values[0])
+            conn.execute("""
+                INSERT INTO movimiento_inventario (id_producto, id_almacen, id_usuario, tipo, cantidad, costo_unitario, documento_referencia, observacion)
+                VALUES (?, ?, 1, ?, ?, ?, ?, ?)
+            """, (id_p, id_a, tipo_m, cant_m, costo_m, doc_ref, obs_m))
+            conn.commit()
+            st.success("Movimiento registrado correctamente en el Kardex.")
 
 # ---------------------------------------------------------
-# 5. CAJA, TURNOS (X / Z) Y REPORTES
+# MÓDULO 5: CAJA, TURNOS (X / Z) Y REPORTES
 # ---------------------------------------------------------
 elif menu == "5. Caja, Turnos (X / Z) y Reportes":
-    st.subheader("💰 Control de Turnos, Cierres X/Z y Registro de Ventas")
+    st.subheader("Cierres de Caja (X / Z) y Reportes de Ventas")
 
-    turno = pd.read_sql_query("SELECT * FROM turno_caja WHERE estado = 'ABIERTO' ORDER BY id_turno DESC LIMIT 1", conn)
-
-    if not turno.empty:
-        id_t = int(turno["id_turno"].values[0])
-        st.success(f"Turno Activo #{id_t} | Apertura: {turno['fecha_apertura'].values[0]} | Fondo Inicial: S/. {turno['fondo_inicial_pen'].values[0]:.2f}")
-
-        ventas_df = pd.read_sql_query("""
-            SELECT v.id_venta, v.tipo_documento, v.serie || '-' || v.numero_documento AS comprobante,
-                   v.fecha_venta, COALESCE(c.nombres,'Cliente Varios') AS cliente, v.subtotal, v.igv_total, v.total, v.estado
-            FROM venta v
-            LEFT JOIN cliente c ON v.id_cliente = c.id_cliente
-            WHERE v.estado = 'PAGADA'
-            ORDER BY v.id_venta DESC
+    c1, c2 = st.columns(2)
+    with c1:
+        st.markdown("#### Resumen por Tipo de Documento")
+        res_doc = pd.read_sql_query("""
+            SELECT tipo_documento, COUNT(*) AS cantidad, ROUND(SUM(subtotal), 2) AS subtotal,
+                   ROUND(SUM(igv_total), 2) AS igv, ROUND(SUM(total), 2) AS total
+            FROM venta
+            WHERE estado = 'PAGADA'
+            GROUP BY tipo_documento
         """, conn)
+        if not res_doc.empty:
+            res_doc.columns = ["Tipo de Documento", "Cantidad", "Subtotal (S/.)", "IGV (S/.)", "Total (S/.)"]
+        st.dataframe(res_doc, use_container_width=True, hide_index=True)
 
-        pagos_df = pd.read_sql_query("SELECT metodo_pago, moneda, SUM(monto) AS total FROM pago GROUP BY metodo_pago, moneda", conn)
+    with c2:
+        st.markdown("#### Arqueo por Método de Pago")
+        res_pago = pd.read_sql_query("""
+            SELECT metodo_pago, moneda, ROUND(SUM(monto), 2) AS total_recaudado
+            FROM pago
+            GROUP BY metodo_pago, moneda
+        """, conn)
+        if not res_pago.empty:
+            res_pago["metodo_pago"] = res_pago["metodo_pago"].apply(formatear_texto_codigo)
+            res_pago.columns = ["Método de Pago", "Moneda", "Total Recaudado"]
+        st.dataframe(res_pago, use_container_width=True, hide_index=True)
 
-        c1, c2 = st.columns(2)
-        with c1:
-            st.markdown("#### Resumen de Ventas por Documento")
-            if not ventas_df.empty:
-                st.dataframe(ventas_df.groupby("tipo_documento")["total"].agg(["count", "sum"]).reset_index(), use_container_width=True, hide_index=True)
-        with c2:
-            st.markdown("#### Arqueo por Método de Pago")
-            st.dataframe(pagos_df, use_container_width=True, hide_index=True)
-
-        st.markdown("#### Registro Detallado de Ventas")
-        st.dataframe(ventas_df, use_container_width=True, hide_index=True)
-
-        col_x, col_z = st.columns(2)
-        if col_x.button("📄 Emitir Cierre Parcial (X)", use_container_width=True):
-            tot_pen = float(ventas_df["total"].sum()) if not ventas_df.empty else 0.0
+    st.markdown("#### Ejecutar Cierre de Caja (X o Z)")
+    cc1, cc2 = st.columns(2)
+    tipo_cierre = cc1.selectbox("Tipo de Cierre", ["X", "Z"])
+    obs_cierre = cc2.text_input("Observación de cierre", value="Cierre conforme")
+    if st.button(f"Registrar Cierre {tipo_cierre}"):
+        turno_act = pd.read_sql_query("SELECT id_turno, id_usuario FROM turno_caja WHERE estado = 'ABIERTO' ORDER BY id_turno DESC LIMIT 1", conn)
+        if turno_act.empty:
+            st.warning("No hay un turno de caja abierto actualmente.")
+        else:
+            id_t = int(turno_act["id_turno"].values[0])
+            id_u = int(turno_act["id_usuario"].values[0])
+            tot_pen = pd.read_sql_query("SELECT COALESCE(SUM(total),0) AS t FROM venta WHERE estado='PAGADA' AND moneda='PEN'", conn)["t"].values[0]
+            tot_ef = pd.read_sql_query("SELECT COALESCE(SUM(monto),0) AS t FROM pago WHERE metodo_pago='EFECTIVO'", conn)["t"].values[0]
+            tot_tj = pd.read_sql_query("SELECT COALESCE(SUM(monto),0) AS t FROM pago WHERE metodo_pago LIKE 'TARJETA%'", conn)["t"].values[0]
             conn.execute("""
-                INSERT INTO cierre_caja (id_turno, id_usuario, tipo_cierre, total_ventas_pen, observacion)
-                VALUES (?, 2, 'X', ?, 'Corte parcial de turno')
-            """, (id_t, tot_pen))
+                INSERT INTO cierre_caja (id_turno, id_usuario, tipo_cierre, total_ventas_pen, total_efectivo, total_tarjetas, observacion)
+                VALUES (?, ?, ?, ?, ?, ?, ?)
+            """, (id_t, id_u, tipo_cierre, float(tot_pen), float(tot_ef), float(tot_tj), obs_cierre))
+            if tipo_cierre == "Z":
+                conn.execute("UPDATE turno_caja SET estado = 'CERRADO', fecha_cierre = datetime('now','localtime') WHERE id_turno = ?", (id_t,))
             conn.commit()
-            st.info(f"Cierre X registrado en `cierre_caja` por S/. {tot_pen:.2f}")
+            st.success(f"Cierre {tipo_cierre} registrado exitosamente.")
 
-        if col_z.button("🔒 Ejecutar Cierre Total (Z) y Cerrar Turno", type="primary", use_container_width=True):
-            tot_pen = float(ventas_df["total"].sum()) if not ventas_df.empty else 0.0
-            ahora = datetime.now().strftime("%Y-%m-%d %H:%M:%S")
-            conn.execute("""
-                INSERT INTO cierre_caja (id_turno, id_usuario, tipo_cierre, fecha_cierre, total_ventas_pen, observacion)
-                VALUES (?, 2, 'Z', ?, ?, 'Cierre final del dia')
-            """, (id_t, ahora, tot_pen))
-            conn.execute("UPDATE turno_caja SET estado = 'CERRADO', fecha_cierre = ? WHERE id_turno = ?", (ahora, id_t))
-            conn.commit()
-            st.success("Cierre Z ejecutado y turno cerrado.")
-            st.rerun()
-    else:
-        st.warning("No hay turno abierto actualmente.")
-        with st.form("abrir_t"):
-            f_pen = st.number_input("Fondo Inicial Soles (PEN)", min_value=0.0, value=250.0)
-            f_usd = st.number_input("Fondo Inicial Dólares (USD)", min_value=0.0, value=50.0)
-            if st.form_submit_button("Abrir Turno de Caja"):
-                conn.execute("INSERT INTO turno_caja (id_usuario, fondo_inicial_pen, fondo_inicial_usd, estado) VALUES (2, ?, ?, 'ABIERTO')", (f_pen, f_usd))
-                conn.commit()
-                st.rerun()
+    st.markdown("#### Registro Detallado de Ventas")
+    ventas_df = pd.read_sql_query("""
+        SELECT v.fecha_venta, v.tipo_documento, v.serie || '-' || v.numero_documento AS comprobante,
+               c.numero_documento AS ruc_dni, c.nombres || ' ' || COALESCE(c.apellidos,'') AS cliente,
+               v.subtotal, v.igv_total, v.total, v.estado
+        FROM venta v
+        LEFT JOIN cliente c ON v.id_cliente = c.id_cliente
+        ORDER BY v.id_venta DESC
+    """, conn)
+    if not ventas_df.empty:
+        ventas_df["estado"] = ventas_df["estado"].apply(formatear_texto_codigo)
+        ventas_df.columns = [
+            "Fecha y Hora", "Tipo de Documento", "Comprobante", "RUC / DNI",
+            "Cliente", "Subtotal (S/.)", "IGV (S/.)", "Total (S/.)", "Estado"
+        ]
+    st.dataframe(ventas_df, use_container_width=True, hide_index=True)
