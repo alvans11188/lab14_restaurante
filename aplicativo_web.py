@@ -181,7 +181,7 @@ if menu == "1. Ambientes, Mesas y Reservas":
 elif menu == "2. Pedidos y Facturación":
     st.subheader("Registro y Emisión de Comprobantes")
     st.caption(
-        "Una comanda es la orden de pedido que el mozo registra para una mesa específica "
+        "Pedido :  orden de pedido que el mozo registra para una mesa específica "
         "(Salón Principal: M01-M04, Terraza: T01-T02, Salón VIP: V01) para su preparación en cocina y cobro en caja."
     )
 
@@ -243,7 +243,7 @@ elif menu == "2. Pedidos y Facturación":
                     st.success("Cliente registrado correctamente.")
                     st.rerun()
 
-        st.markdown("#### Agregar Platos y Bebidas a la Comanda")
+        st.markdown("#### Agregar Platos y Bebidas al menu")
         prods_df = pd.read_sql_query("""
             SELECT p.id_producto, p.codigo, p.nombre, p.precio_venta, c.nombre AS categoria
             FROM producto p
@@ -265,7 +265,7 @@ elif menu == "2. Pedidos y Facturación":
         cant = f3.number_input("Cantidad", min_value=1, value=1)
         f4.write("")
         f4.write("")
-        if f4.button("Añadir a Comanda", use_container_width=True):
+        if f4.button("Añadir a pedido", use_container_width=True):
             row_p = prods_filtrados[prods_filtrados["nombre"] == prod_sel].iloc[0]
             st.session_state.comanda.append({
                 "id_producto": int(row_p["id_producto"]),
@@ -283,7 +283,7 @@ elif menu == "2. Pedidos y Facturación":
             df_vista.columns = ["Código", "Categoría", "Producto", "Precio Unitario (S/.)", "Cantidad", "Subtotal (S/.)"]
             st.dataframe(df_vista, use_container_width=True, hide_index=True)
 
-            if st.button("Limpiar Comanda"):
+            if st.button("Limpiar pedido"):
                 st.session_state.comanda = []
                 st.rerun()
 
@@ -308,7 +308,7 @@ elif menu == "2. Pedidos y Facturación":
             vuelto = max(0.0, total_pagado - total_neto)
             st.write(f"**Total Pagado Equivalente:** S/. {total_pagado:.2f} | **Vuelto:** S/. {vuelto:.2f}")
 
-            if st.button("Registrar Comanda y Emitir Comprobante"):
+            if st.button("Registrar pedido y Emitir Comprobante"):
                 if tipo_doc != "PRECUENTA" and total_pagado + 0.01 < total_neto:
                     st.error("El monto pagado es menor al total a pagar.")
                 else:
