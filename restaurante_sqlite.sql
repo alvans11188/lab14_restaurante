@@ -1,12 +1,7 @@
--- ============================================================
--- PROYECTO 01 - BASE DE DATOS II
--- Sistema de gestion para restaurantes (Version Portable SQLite)
--- Alineado 100% con restaurante_db (MySQL 8.0)
--- ============================================================
-
+-- LABORATORIO 15 - BASE DE DATOS II
+-- Base de datos: restaurante_db
 PRAGMA foreign_keys = ON;
 
--- 1. PERSONAL Y ACCESO
 CREATE TABLE IF NOT EXISTS cargo (
     id_cargo INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL UNIQUE,
@@ -36,7 +31,6 @@ CREATE TABLE IF NOT EXISTS usuario (
     FOREIGN KEY (id_empleado) REFERENCES empleado(id_empleado)
 );
 
--- 2. CLIENTES Y MESAS
 CREATE TABLE IF NOT EXISTS cliente (
     id_cliente INTEGER PRIMARY KEY AUTOINCREMENT,
     nombres TEXT NOT NULL,
@@ -76,7 +70,6 @@ CREATE TABLE IF NOT EXISTS reserva (
     FOREIGN KEY (id_mesa) REFERENCES mesa(id_mesa)
 );
 
--- 3. CATEGORIAS, UNIDADES Y PRODUCTOS
 CREATE TABLE IF NOT EXISTS categoria (
     id_categoria INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL UNIQUE,
@@ -110,7 +103,6 @@ CREATE TABLE IF NOT EXISTS producto (
     FOREIGN KEY (id_unidad) REFERENCES unidad_medida(id_unidad)
 );
 
--- 4. PEDIDOS / COMANDAS
 CREATE TABLE IF NOT EXISTS pedido (
     id_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
     id_cliente INTEGER NULL,
@@ -129,15 +121,14 @@ CREATE TABLE IF NOT EXISTS detalle_pedido (
     id_detalle_pedido INTEGER PRIMARY KEY AUTOINCREMENT,
     id_pedido INTEGER NOT NULL,
     id_producto INTEGER NOT NULL,
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
-    precio_unitario REAL NOT NULL CHECK (precio_unitario >= 0),
+    cantidad REAL NOT NULL CHECK(cantidad > 0),
+    precio_unitario REAL NOT NULL CHECK(precio_unitario >= 0),
     observacion TEXT,
     estado TEXT NOT NULL DEFAULT 'PENDIENTE' CHECK(estado IN ('PENDIENTE','EN_PREPARACION','LISTO','ENTREGADO','ANULADO')),
     FOREIGN KEY (id_pedido) REFERENCES pedido(id_pedido),
     FOREIGN KEY (id_producto) REFERENCES producto(id_producto)
 );
 
--- 5. VENTAS Y PAGOS
 CREATE TABLE IF NOT EXISTS venta (
     id_venta INTEGER PRIMARY KEY AUTOINCREMENT,
     id_pedido INTEGER NOT NULL,
@@ -165,7 +156,7 @@ CREATE TABLE IF NOT EXISTS detalle_venta (
     id_detalle_venta INTEGER PRIMARY KEY AUTOINCREMENT,
     id_venta INTEGER NOT NULL,
     id_producto INTEGER NOT NULL,
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
+    cantidad REAL NOT NULL CHECK(cantidad > 0),
     precio_unitario REAL NOT NULL,
     descuento REAL NOT NULL DEFAULT 0,
     porcentaje_igv REAL NOT NULL DEFAULT 18,
@@ -180,13 +171,12 @@ CREATE TABLE IF NOT EXISTS pago (
     fecha_pago TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     metodo_pago TEXT NOT NULL CHECK(metodo_pago IN ('EFECTIVO','TARJETA_CREDITO','TARJETA_DEBITO','TRANSFERENCIA','OTRO')),
     moneda TEXT NOT NULL DEFAULT 'PEN' CHECK(moneda IN ('PEN','USD')),
-    monto REAL NOT NULL CHECK (monto > 0),
+    monto REAL NOT NULL CHECK(monto > 0),
     tipo_cambio REAL NOT NULL DEFAULT 1,
     referencia TEXT,
     FOREIGN KEY (id_venta) REFERENCES venta(id_venta)
 );
 
--- 6. CAJA Y TURNOS (CIERRES X / Z)
 CREATE TABLE IF NOT EXISTS turno_caja (
     id_turno INTEGER PRIMARY KEY AUTOINCREMENT,
     id_usuario INTEGER NOT NULL,
@@ -205,7 +195,7 @@ CREATE TABLE IF NOT EXISTS movimiento_caja (
     fecha_movimiento TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     tipo TEXT NOT NULL CHECK(tipo IN ('INGRESO','EGRESO','CASH_DROP','PAID_OUT','FONDO_FIJO')),
     moneda TEXT NOT NULL DEFAULT 'PEN' CHECK(moneda IN ('PEN','USD')),
-    monto REAL NOT NULL CHECK (monto > 0),
+    monto REAL NOT NULL CHECK(monto > 0),
     motivo TEXT,
     FOREIGN KEY (id_turno) REFERENCES turno_caja(id_turno),
     FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
@@ -226,7 +216,6 @@ CREATE TABLE IF NOT EXISTS cierre_caja (
     FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
 );
 
--- 7. PROVEEDORES Y COMPRAS
 CREATE TABLE IF NOT EXISTS proveedor (
     id_proveedor INTEGER PRIMARY KEY AUTOINCREMENT,
     razon_social TEXT NOT NULL,
@@ -256,14 +245,13 @@ CREATE TABLE IF NOT EXISTS detalle_compra (
     id_detalle_compra INTEGER PRIMARY KEY AUTOINCREMENT,
     id_compra INTEGER NOT NULL,
     id_producto INTEGER NOT NULL,
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
+    cantidad REAL NOT NULL CHECK(cantidad > 0),
     costo_unitario REAL NOT NULL,
     subtotal REAL NOT NULL,
     FOREIGN KEY (id_compra) REFERENCES compra(id_compra),
     FOREIGN KEY (id_producto) REFERENCES producto(id_producto)
 );
 
--- 8. ALMACENES Y KARDEX
 CREATE TABLE IF NOT EXISTS almacen (
     id_almacen INTEGER PRIMARY KEY AUTOINCREMENT,
     nombre TEXT NOT NULL UNIQUE,
@@ -279,10 +267,10 @@ CREATE TABLE IF NOT EXISTS transferencia_almacen (
     fecha_transferencia TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     estado TEXT NOT NULL DEFAULT 'REGISTRADA' CHECK(estado IN ('REGISTRADA','ANULADA')),
     observacion TEXT,
-    CHECK (id_almacen_origen <> id_almacen_destino),
     FOREIGN KEY (id_almacen_origen) REFERENCES almacen(id_almacen),
     FOREIGN KEY (id_almacen_destino) REFERENCES almacen(id_almacen),
-    FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
+    FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario),
+    CHECK (id_almacen_origen <> id_almacen_destino)
 );
 
 CREATE TABLE IF NOT EXISTS movimiento_inventario (
@@ -294,7 +282,7 @@ CREATE TABLE IF NOT EXISTS movimiento_inventario (
     tipo TEXT NOT NULL CHECK(tipo IN ('INGRESO_COMPRA','INGRESO_AJUSTE','INGRESO_TRANSFERENCIA',
               'SALIDA_VENTA','SALIDA_AJUSTE','SALIDA_TRANSFORMACION',
               'SALIDA_TRANSFERENCIA')),
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
+    cantidad REAL NOT NULL CHECK(cantidad > 0),
     costo_unitario REAL NOT NULL DEFAULT 0,
     documento_referencia TEXT,
     observacion TEXT,
@@ -307,19 +295,18 @@ CREATE TABLE IF NOT EXISTS detalle_transferencia (
     id_detalle_transferencia INTEGER PRIMARY KEY AUTOINCREMENT,
     id_transferencia INTEGER NOT NULL,
     id_producto INTEGER NOT NULL,
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
+    cantidad REAL NOT NULL CHECK(cantidad > 0),
     costo_unitario REAL NOT NULL DEFAULT 0,
     UNIQUE (id_transferencia, id_producto),
     FOREIGN KEY (id_transferencia) REFERENCES transferencia_almacen(id_transferencia),
     FOREIGN KEY (id_producto) REFERENCES producto(id_producto)
 );
 
--- 9. RECETAS
 CREATE TABLE IF NOT EXISTS receta (
     id_receta INTEGER PRIMARY KEY AUTOINCREMENT,
     id_producto INTEGER NOT NULL UNIQUE,
     nombre TEXT NOT NULL,
-    rendimiento REAL NOT NULL DEFAULT 1 CHECK (rendimiento > 0),
+    rendimiento REAL NOT NULL DEFAULT 1 CHECK(rendimiento > 0),
     porcentaje_servicio REAL NOT NULL DEFAULT 0,
     porcentaje_utilidad REAL NOT NULL DEFAULT 0,
     observacion TEXT,
@@ -330,14 +317,13 @@ CREATE TABLE IF NOT EXISTS detalle_receta (
     id_detalle_receta INTEGER PRIMARY KEY AUTOINCREMENT,
     id_receta INTEGER NOT NULL,
     id_insumo INTEGER NOT NULL,
-    cantidad REAL NOT NULL CHECK (cantidad > 0),
+    cantidad REAL NOT NULL CHECK(cantidad > 0),
     costo_referencial REAL NOT NULL DEFAULT 0,
     UNIQUE (id_receta, id_insumo),
     FOREIGN KEY (id_receta) REFERENCES receta(id_receta),
     FOREIGN KEY (id_insumo) REFERENCES producto(id_producto)
 );
 
--- 10. ANULACIONES Y DESCUENTOS
 CREATE TABLE IF NOT EXISTS anulacion (
     id_anulacion INTEGER PRIMARY KEY AUTOINCREMENT,
     id_usuario INTEGER NOT NULL,
@@ -356,13 +342,13 @@ CREATE TABLE IF NOT EXISTS descuento (
     id_usuario INTEGER NOT NULL,
     fecha_descuento TEXT NOT NULL DEFAULT (datetime('now','localtime')),
     tipo TEXT NOT NULL CHECK(tipo IN ('MONTO','PORCENTAJE')),
-    valor REAL NOT NULL CHECK (valor >= 0),
+    valor REAL NOT NULL CHECK(valor >= 0),
     motivo TEXT,
     FOREIGN KEY (id_venta) REFERENCES venta(id_venta),
     FOREIGN KEY (id_usuario) REFERENCES usuario(id_usuario)
 );
 
--- 11. VISTAS DE APOYO (IDENTICAS A MYSQL)
+-- VISTAS
 CREATE VIEW IF NOT EXISTS vw_kardex AS
 SELECT
     mi.id_movimiento,
@@ -404,38 +390,36 @@ WHERE p.controla_stock = 1
 GROUP BY p.id_producto, p.codigo, p.nombre,
          a.id_almacen, a.nombre, p.stock_minimo, p.stock_maximo;
 
--- ============================================================
--- 12. DATOS DE PRUEBA COMPLETOS
--- ============================================================
+-- DATOS INICIALES DE PRUEBA (MENU PERUANO)
 INSERT OR IGNORE INTO cargo (id_cargo, nombre, descripcion) VALUES
-(1, 'Administrador', 'Gestion general del restaurante'),
+(1, 'Administrador', 'Gestión general del restaurante'),
 (2, 'Cajero', 'Registro de ventas y pagos'),
-(3, 'Mozo', 'Atencion de mesas y comandas'),
-(4, 'Cocinero', 'Preparacion de platos'),
-(5, 'Almacen', 'Control de inventarios');
+(3, 'Mozo', 'Atención de mesas y comandas'),
+(4, 'Cocinero', 'Preparación de platos'),
+(5, 'Almacén', 'Control de inventarios');
 
 INSERT OR IGNORE INTO empleado (id_empleado, id_cargo, nombres, apellidos, dni, telefono, correo, fecha_contratacion, estado) VALUES
-(1, 1, 'Oliver', 'Santana', '40112233', '952111222', 'admin@restaurante.pe', '2024-01-10', 'ACTIVO'),
-(2, 2, 'Carmen', 'Quispe', '41223344', '952222333', 'carmen.caja@restaurante.pe', '2024-02-15', 'ACTIVO'),
-(3, 3, 'Frank', 'Mamani', '42334455', '952333444', 'frank.mozo@restaurante.pe', '2024-03-01', 'ACTIVO'),
-(4, 3, 'Coco', 'Chavez', '43445566', '952444555', 'coco.mozo@restaurante.pe', '2024-03-10', 'ACTIVO'),
-(5, 4, 'Luis', 'Paredes', '44556677', '952555666', 'luis.cocina@restaurante.pe', '2024-01-20', 'ACTIVO');
+(1, 1, 'Carlos', 'Mendoza Ruiz', '41234567', '952111001', 'cmendoza@restaurante.pe', '2025-01-15', 'ACTIVO'),
+(2, 2, 'Carmen', 'Quispe Mamani', '42345678', '952111002', 'cquispe@restaurante.pe', '2025-02-01', 'ACTIVO'),
+(3, 3, 'Frank', 'Mamani Soto', '43456789', '952111003', 'fmamani@restaurante.pe', '2025-02-10', 'ACTIVO'),
+(4, 3, 'Luis', 'Valdivia Cruz', '44567890', '952111004', 'lvaldivia@restaurante.pe', '2025-03-01', 'ACTIVO'),
+(5, 4, 'Rosa', 'Choquehuanca', '45678901', '952111005', 'rchoque@restaurante.pe', '2025-01-20', 'ACTIVO');
 
 INSERT OR IGNORE INTO usuario (id_usuario, id_empleado, nombre_usuario, clave_hash, estado) VALUES
 (1, 1, 'admin', 'admin123', 'ACTIVO'),
-(2, 2, 'carmen2411', 'caja123', 'ACTIVO'),
-(3, 3, 'frank05', 'mozo123', 'ACTIVO');
+(2, 2, 'carmen', '1234', 'ACTIVO'),
+(3, 3, 'frank', '1234', 'ACTIVO');
 
 INSERT OR IGNORE INTO cliente (id_cliente, nombres, apellidos, tipo_documento, numero_documento, telefono, correo, direccion) VALUES
 (1, 'Cliente Varios', '', 'DNI', '00000000', '', '', 'Tacna'),
 (2, 'Juan', 'Torres', 'DNI', '45678912', '999111222', 'juan@email.com', 'Av. Bolognesi 450, Tacna'),
-(3, 'Maria', 'Flores', 'DNI', '45678913', '999111223', 'maria@email.com', 'Calle Zela 120, Tacna'),
-(4, 'ZIGMA S.A.', '', 'RUC', '20101040098', '052221719', 'contacto@zigma.pe', 'Av. Larco Herrera 890');
+(3, 'Maria', 'Flores', 'DNI', '45678913', '999111223', 'maria@email.com', 'Calle San Martin 210, Tacna'),
+(4, 'Inversiones Tacna S.A.C.', '', 'RUC', '20101040098', '052412000', 'contacto@invtacna.pe', 'Av. Patricio Melendez 320, Tacna');
 
 INSERT OR IGNORE INTO ambiente (id_ambiente, nombre, descripcion) VALUES
-(1, 'Salon principal', 'Ambiente principal climatizado del restaurante'),
-(2, 'Terraza', 'Area exterior al aire libre'),
-(3, 'Zona VIP', 'Salon privado para eventos y reservas');
+(1, 'Salon principal', 'Ambiente principal del restaurante'),
+(2, 'Terraza', 'Área exterior'),
+(3, 'Salon VIP', 'Área privada para eventos');
 
 INSERT OR IGNORE INTO mesa (id_mesa, id_ambiente, numero_mesa, capacidad, estado) VALUES
 (1, 1, 'M01', 4, 'LIBRE'),
@@ -450,11 +434,10 @@ INSERT OR IGNORE INTO reserva (id_reserva, id_cliente, id_mesa, fecha_reserva, c
 (1, 2, 4, '2026-12-04 20:00:00', 5, 'CONFIRMADA', 'Cena familiar aniversario');
 
 INSERT OR IGNORE INTO categoria (id_categoria, nombre, descripcion) VALUES
-(1, 'Entradas', 'Platos de entrada y piqueos'),
-(2, 'Platos de fondo', 'Platos principales y parrillas'),
-(3, 'Bebidas', 'Bebidas frias, calientes y cocteles'),
-(4, 'Postres', 'Postres y dulces'),
-(5, 'Insumos', 'Materias primas e ingredientes');
+(1, 'Entrada', 'Platos de entrada y sopas del menú'),
+(2, 'Segundo', 'Platos de fondo del menú'),
+(3, 'Bebidas', 'Refrescos, gaseosas e infusiones'),
+(4, 'Insumos', 'Materias primas e ingredientes de cocina');
 
 INSERT OR IGNORE INTO unidad_medida (id_unidad, nombre, abreviatura) VALUES
 (1, 'Unidad', 'und'),
@@ -463,74 +446,95 @@ INSERT OR IGNORE INTO unidad_medida (id_unidad, nombre, abreviatura) VALUES
 (4, 'Gramo', 'g'),
 (5, 'Mililitro', 'ml');
 
-INSERT OR IGNORE INTO producto (id_producto, id_categoria, id_unidad, codigo, codigo_compra, nombre, descripcion, tipo, precio_venta, costo_promedio, porcentaje_igv, stock_minimo, stock_maximo, controla_stock) VALUES
-(1, 2, 1, 'GR011004', 'CP001', 'Lomo Bearn 3/4', 'Lomo fino a la parrilla con salsa bearnesa', 'PLATO', 47.00, 18.5000, 18.00, 5, 50, 1),
-(2, 2, 1, 'GR011018', 'CP002', 'Lomo a la Inglesa', 'Medallon de lomo con guarnicion', 'PLATO', 45.00, 17.0000, 18.00, 5, 50, 1),
-(3, 1, 1, 'GR001007', 'CP003', 'Tequenos de Queso', 'Porcion de 6 tequenos con guacamole', 'PLATO', 18.00, 6.5000, 18.00, 10, 60, 1),
-(4, 3, 1, 'GR014011', 'CB001', 'Campari Orange Doble', 'Coctel refrescante de Campari y naranja', 'BEBIDA', 34.00, 10.5000, 18.00, 10, 100, 1),
-(5, 3, 1, 'GR014020', 'CB002', 'Coca Cola Light 500ml', 'Gaseosa personal helada', 'BEBIDA', 6.00, 2.5000, 18.00, 24, 200, 1),
-(6, 3, 1, 'GR007020', 'CB003', 'Cafe con Leche', 'Taza de cafe pasado con leche fresca', 'BEBIDA', 8.50, 1.8500, 18.00, 10, 80, 1),
-(7, 5, 4, 'IN200001', 'CI001', 'Cafe Tostado Molido', 'Bolsa de cafe Altomayo en gramos', 'INSUMO', 0.00, 0.0600, 18.00, 500, 5000, 1),
-(8, 5, 5, 'IN100001', 'CI002', 'Leche Fresca Entera', 'Leche fresca pasteurizada en ml', 'INSUMO', 0.00, 0.0040, 18.00, 1000, 10000, 1),
-(9, 5, 4, 'IN200002', 'CI003', 'Lomo Fino de Res', 'Carne limpia porcionada en gramos', 'INSUMO', 0.00, 0.0450, 18.00, 2000, 15000, 1);
+INSERT OR IGNORE INTO almacen (id_almacen, nombre, descripcion) VALUES
+(1, 'Almacen principal', 'Almacén general del restaurante'),
+(2, 'Cocina', 'Almacén de cocina');
+
+INSERT OR IGNORE INTO producto (id_producto, id_categoria, id_unidad, codigo, codigo_compra, codigo_alterno, nombre, descripcion, tipo, precio_venta, costo_promedio, porcentaje_igv, stock_minimo, stock_maximo, controla_stock) VALUES
+-- Entradas
+(1, 1, 1, 'ENT001', 'CMP-001', 'ALT-001', 'Sopa de Casa', 'Sopa criolla tradicional con fideos y verduras', 'PLATO', 8.00, 3.0000, 18.00, 5, 50, 1),
+(2, 1, 1, 'ENT002', 'CMP-002', 'ALT-002', 'Papa a la Huancaina', 'Papas sancochadas con crema de ají amarillo y queso', 'PLATO', 9.00, 3.5000, 18.00, 5, 50, 1),
+(3, 1, 1, 'ENT003', 'CMP-003', 'ALT-003', 'Causa Rellena de Pollo', 'Masa de papa amarilla sazonada rellena con pollo', 'PLATO', 10.00, 4.0000, 18.00, 5, 40, 1),
+-- Segundos
+(4, 2, 1, 'SEG001', 'CMP-004', 'ALT-004', 'Arroz con Pato', 'Arroz verde al culantro acompañado de presa de pato', 'PLATO', 22.00, 9.5000, 18.00, 5, 50, 1),
+(5, 2, 1, 'SEG002', 'CMP-005', 'ALT-005', 'Chicharron de Cerdo', 'Trozos de cerdo dorados con camote frito y sarza criolla', 'PLATO', 20.00, 8.5000, 18.00, 5, 50, 1),
+(6, 2, 1, 'SEG003', 'CMP-006', 'ALT-006', 'Tallarin con Pollo', 'Fideos en salsa roja tradicional con presa de pollo', 'PLATO', 15.00, 6.0000, 18.00, 5, 60, 1),
+(7, 2, 1, 'SEG004', 'CMP-007', 'ALT-007', 'Arroz Tapado', 'Arroz moldeado relleno de guiso de carne, huevo y aceituna', 'PLATO', 15.00, 5.8000, 18.00, 5, 60, 1),
+(8, 2, 1, 'SEG005', 'CMP-008', 'ALT-008', 'Lomo Saltado', 'Trozos de carne salteados al wok con cebolla, tomate y papas fritas', 'PLATO', 24.00, 10.5000, 18.00, 5, 50, 1),
+(9, 2, 1, 'SEG006', 'CMP-009', 'ALT-009', 'Aji de Gallina', 'Pechuga de gallina deshilachada en crema de ají amarillo con arroz', 'PLATO', 16.00, 6.5000, 18.00, 5, 50, 1),
+-- Bebidas
+(10, 3, 1, 'BEB001', 'CMP-010', 'ALT-010', 'Chicha Morada (1 Litro)', 'Jarra de chicha morada natural helada', 'BEBIDA', 10.00, 3.0000, 18.00, 10, 80, 1),
+(11, 3, 1, 'BEB002', 'CMP-011', 'ALT-011', 'Inca Kola 500ml', 'Bebida gaseosa personal', 'BEBIDA', 5.00, 2.2000, 18.00, 12, 120, 1),
+(12, 3, 1, 'BEB003', 'CMP-012', 'ALT-012', 'Coca Cola 500ml', 'Bebida gaseosa personal', 'BEBIDA', 5.00, 2.2000, 18.00, 12, 120, 1),
+-- Insumos
+(13, 4, 2, 'INS001', 'CMP-101', 'INS-001', 'Arroz Extra Costeño', 'Saco de arroz superior por kilogramo', 'INSUMO', 0.00, 4.2000, 18.00, 10, 100, 1),
+(14, 4, 2, 'INS002', 'CMP-102', 'INS-002', 'Carne de Res Picada y Lomo', 'Carne fresca seleccionada por kilogramo', 'INSUMO', 0.00, 24.0000, 18.00, 5, 50, 1),
+(15, 4, 2, 'INS003', 'CMP-103', 'INS-003', 'Pollo Entero Fresco', 'Pollo eviscerado por kilogramo', 'INSUMO', 0.00, 10.5000, 18.00, 10, 80, 1),
+(16, 4, 2, 'INS004', 'CMP-104', 'INS-004', 'Papa Amarilla y Blanca', 'Papa seleccionada para entradas y guarniciones', 'INSUMO', 0.00, 3.2000, 18.00, 15, 120, 1);
 
 INSERT OR IGNORE INTO receta (id_receta, id_producto, nombre, rendimiento, porcentaje_servicio, porcentaje_utilidad, observacion) VALUES
-(1, 6, 'Receta Estandar Cafe con Leche', 1.000, 10.00, 30.00, 'Preparacion por taza de 250ml'),
-(2, 1, 'Receta Estandar Lomo Bearn 3/4', 1.000, 10.00, 35.00, 'Corte de 250g de lomo fino');
+(1, 7, 'Receta Estandar Arroz Tapado', 1.000, 10.00, 35.00, 'Porción individual de menú'),
+(2, 6, 'Receta Estandar Tallarin con Pollo', 1.000, 10.00, 30.00, 'Porción individual de menú'),
+(3, 8, 'Receta Estandar Lomo Saltado', 1.000, 10.00, 35.00, 'Porción ejecutiva');
 
 INSERT OR IGNORE INTO detalle_receta (id_detalle_receta, id_receta, id_insumo, cantidad, costo_referencial) VALUES
-(1, 1, 7, 15.000, 0.0600),
-(2, 1, 8, 200.000, 0.0040),
-(3, 2, 9, 250.000, 0.0450);
-
-INSERT OR IGNORE INTO almacen (id_almacen, nombre, descripcion, estado) VALUES
-(1, 'Almacen principal', 'Almacen general del restaurante', 'ACTIVO'),
-(2, 'Cocina', 'Almacen operativo de cocina y bar', 'ACTIVO');
+(1, 1, 13, 0.250, 4.2000),
+(2, 1, 14, 0.150, 24.0000),
+(3, 2, 15, 0.280, 10.5000),
+(4, 3, 14, 0.250, 24.0000),
+(5, 3, 16, 0.200, 3.2000);
 
 INSERT OR IGNORE INTO proveedor (id_proveedor, razon_social, ruc, telefono, correo, direccion) VALUES
-(1, 'Distribuidora del Sur S.A.C.', '20512345678', '052412233', 'ventas@distsur.pe', 'Parque Industrial Mz C Lt 4, Tacna'),
-(2, 'Carnes Selectas Peru E.I.R.L.', '20609876543', '052489900', 'pedidos@carnesselectas.pe', 'Av. Industrial 1120, Tacna');
+(1, 'Avicola y Carnes del Sur S.A.C.', '20512345678', '052245678', 'ventas@carnesdelsur.pe', 'Parque Industrial Mz C Lt 4, Tacna'),
+(2, 'Distribuidora Abarrotes Tacna E.I.R.L.', '20487654321', '052312345', 'pedidos@abarrotestacna.pe', 'Av. Industrial 890, Tacna');
 
 INSERT OR IGNORE INTO compra (id_compra, id_proveedor, id_usuario, fecha_compra, tipo_documento, numero_documento, subtotal, igv, total, estado) VALUES
-(1, 1, 1, '2026-12-01 09:00:00', 'FACTURA', 'F001-000477', 500.00, 90.00, 590.00, 'REGISTRADA');
+(1, 1, 1, '2026-12-01 09:30:00', 'FACTURA', 'F001-000452', 600.00, 108.00, 708.00, 'REGISTRADA');
 
 INSERT OR IGNORE INTO detalle_compra (id_detalle_compra, id_compra, id_producto, cantidad, costo_unitario, subtotal) VALUES
-(1, 1, 5, 100.000, 2.5000, 250.00),
-(2, 1, 9, 5555.000, 0.0450, 250.00);
+(1, 1, 14, 15.000, 24.0000, 360.00),
+(2, 1, 15, 22.857, 10.5000, 240.00);
 
 INSERT OR IGNORE INTO movimiento_inventario (id_movimiento, id_producto, id_almacen, id_usuario, fecha_movimiento, tipo, cantidad, costo_unitario, documento_referencia, observacion) VALUES
-(1, 1, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 30.000, 18.5000, 'INV-INI-01', 'Stock inicial del dia'),
-(2, 2, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 25.000, 17.0000, 'INV-INI-01', 'Stock inicial del dia'),
-(3, 3, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 40.000, 6.5000, 'INV-INI-01', 'Stock inicial del dia'),
-(4, 4, 1, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 50.000, 10.5000, 'INV-INI-01', 'Stock inicial bar'),
-(5, 5, 1, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 100.000, 2.5000, 'F001-000477', 'Compra a proveedor'),
-(6, 7, 1, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 3000.000, 0.0600, 'F001-000477', 'Ingreso cafe en gramos'),
-(7, 8, 2, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 8000.000, 0.0040, 'F001-000477', 'Ingreso leche en ml'),
-(8, 9, 2, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 5555.000, 0.0450, 'F001-000477', 'Ingreso lomo fino');
+(1, 1, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 30.000, 3.0000, 'INV-INI-01', 'Stock inicial del día'),
+(2, 2, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 25.000, 3.5000, 'INV-INI-01', 'Stock inicial del día'),
+(3, 4, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 20.000, 9.5000, 'INV-INI-01', 'Stock inicial del día'),
+(4, 5, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 20.000, 8.5000, 'INV-INI-01', 'Stock inicial del día'),
+(5, 6, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 25.000, 6.0000, 'INV-INI-01', 'Stock inicial del día'),
+(6, 7, 2, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 25.000, 5.8000, 'INV-INI-01', 'Stock inicial del día'),
+(7, 11, 1, 1, '2026-12-01 08:30:00', 'INGRESO_AJUSTE', 50.000, 2.2000, 'INV-INI-01', 'Stock inicial bebidas'),
+(8, 13, 1, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 50.000, 4.2000, 'F001-000477', 'Compra a proveedor'),
+(9, 14, 2, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 15.000, 24.0000, 'F001-000452', 'Compra a proveedor'),
+(10, 15, 2, 1, '2026-12-01 09:00:00', 'INGRESO_COMPRA', 25.000, 10.5000, 'F001-000452', 'Compra a proveedor');
 
 INSERT OR IGNORE INTO turno_caja (id_turno, id_usuario, fecha_apertura, fondo_inicial_pen, fondo_inicial_usd, estado) VALUES
 (1, 2, '2026-12-04 08:00:00', 250.00, 50.00, 'ABIERTO');
 
 INSERT OR IGNORE INTO movimiento_caja (id_movimiento_caja, id_turno, id_usuario, tipo, moneda, monto, motivo) VALUES
-(1, 1, 2, 'FONDO_FIJO', 'PEN', 250.00, 'Apertura de caja turno manana');
+(1, 1, 2, 'FONDO_FIJO', 'PEN', 250.00, 'Apertura de caja turno mañana');
 
 INSERT OR IGNORE INTO pedido (id_pedido, id_cliente, id_empleado, id_mesa, fecha_pedido, estado, observacion) VALUES
-(1, 4, 3, 2, '2026-12-04 13:15:00', 'CERRADO', 'Almuerzo ejecutivo');
+(1, 4, 3, 1, '2026-12-04 13:15:00', 'CERRADO', 'Menú ejecutivo'),
+(2, 2, 4, 2, '2026-12-04 13:40:00', 'ABIERTO', 'Mesa M02 en consumo actual');
 
-INSERT OR IGNORE INTO detalle_pedido (id_detalle_pedido, id_pedido, id_producto, cantidad, precio_unitario, estado) VALUES
-(1, 1, 1, 2.000, 47.00, 'ENTREGADO'),
-(2, 1, 5, 2.000, 6.00, 'ENTREGADO');
+INSERT OR IGNORE INTO detalle_pedido (id_detalle_pedido, id_pedido, id_producto, cantidad, precio_unitario, observacion, estado) VALUES
+(1, 1, 1, 1.000, 8.00, 'Entrada', 'ENTREGADO'),
+(2, 1, 4, 1.000, 22.00, 'Segundo', 'ENTREGADO'),
+(3, 1, 11, 1.000, 5.00, 'Helada', 'ENTREGADO'),
+(4, 2, 6, 1.000, 15.00, 'Con crema aparte', 'EN_PREPARACION');
 
-INSERT OR IGNORE INTO venta (id_venta, id_pedido, id_cliente, id_usuario, fecha_venta, tipo_documento, serie, numero_documento, moneda, subtotal, descuento_total, igv_total, servicio_total, total, estado) VALUES
-(1, 1, 4, 2, '2026-12-04 14:10:00', 'FACTURA', 'F001', '00003373', 'PEN', 89.83, 0.00, 16.17, 0.00, 106.00, 'PAGADA');
+INSERT OR IGNORE INTO venta (id_venta, id_pedido, id_cliente, id_usuario, fecha_venta, tipo_documento, serie, numero_documento, moneda, subtotal, descuento_total, igv_total, servicio_total, total, estado, observacion) VALUES
+(1, 1, 4, 2, '2026-12-04 14:05:00', 'FACTURA', 'F001', '000001', 'PEN', 29.66, 0.00, 5.34, 0.00, 35.00, 'PAGADA', 'Factura emitida');
 
 INSERT OR IGNORE INTO detalle_venta (id_detalle_venta, id_venta, id_producto, cantidad, precio_unitario, descuento, porcentaje_igv, subtotal) VALUES
-(1, 1, 1, 2.000, 47.00, 0.00, 18.00, 94.00),
-(2, 1, 5, 2.000, 6.00, 0.00, 18.00, 12.00);
+(1, 1, 1, 1.000, 8.00, 0.00, 18.00, 8.00),
+(2, 1, 4, 1.000, 22.00, 0.00, 18.00, 22.00),
+(3, 1, 11, 1.000, 5.00, 0.00, 18.00, 5.00);
 
 INSERT OR IGNORE INTO pago (id_pago, id_venta, metodo_pago, moneda, monto, tipo_cambio, referencia) VALUES
-(1, 1, 'EFECTIVO', 'PEN', 106.00, 1.0000, 'Pago exacto en caja');
+(1, 1, 'EFECTIVO', 'PEN', 35.00, 1.0000, 'Pago en efectivo');
 
 INSERT OR IGNORE INTO movimiento_inventario (id_movimiento, id_producto, id_almacen, id_usuario, fecha_movimiento, tipo, cantidad, costo_unitario, documento_referencia, observacion) VALUES
-(9, 1, 2, 2, '2026-12-04 14:10:00', 'SALIDA_VENTA', 2.000, 18.5000, 'F001-00003373', 'Venta Factura F001-00003373'),
-(10, 5, 1, 2, '2026-12-04 14:10:00', 'SALIDA_VENTA', 2.000, 2.5000, 'F001-00003373', 'Venta Factura F001-00003373');
+(11, 1, 2, 2, '2026-12-04 14:05:00', 'SALIDA_VENTA', 1.000, 3.0000, 'F001-000001', 'Descarga por venta'),
+(12, 4, 2, 2, '2026-12-04 14:05:00', 'SALIDA_VENTA', 1.000, 9.5000, 'F001-000001', 'Descarga por venta'),
+(13, 11, 1, 2, '2026-12-04 14:05:00', 'SALIDA_VENTA', 1.000, 2.2000, 'F001-000001', 'Descarga por venta');
