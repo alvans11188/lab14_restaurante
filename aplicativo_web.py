@@ -181,7 +181,7 @@ if menu == "1. Ambientes, Mesas y Reservas":
 # MÓDULO 2: COMANDAS (PEDIDOS) Y FACTURACIÓN
 # ---------------------------------------------------------
 elif menu == "2. Comandas (Pedidos) y Facturación":
-    st.subheader("Registro de Comandas y Emisión de Comprobantes")
+    st.subheader("Registro y Emisión de Comprobantes")
     st.caption(
         "Una comanda es la orden de pedido que el mozo registra para una mesa específica "
         "(Salón Principal: M01-M04, Terraza: T01-T02, Salón VIP: V01) para su preparación en cocina y cobro en caja."
